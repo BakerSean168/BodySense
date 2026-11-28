@@ -27,10 +27,22 @@ const WIDGET_LOAD_TIMEOUT_MS = 10_000;
 // because its unconfigured state floated at zero height; a real widget
 // in a 72px in-flow slot overflows the page by ~92px). The widget and
 // the failure card therefore render as overlays anchored at this slot:
-// the card is visible while solving, hides once verified (the proof
+// the widget is visible while solving, hides once verified (the proof
 // lives in the handle, not in the layout), and the failure card stays
 // anchored here, visible and clickable. The form's total height is
 // identical in every captcha state by construction.
+//
+// Hit-area contract: the overlay MUST receive pointer events while it
+// is visible. The widget's checkbox is the manual verify/retry path
+// whenever auto-solve stalls, and a pointer-events-none overlay makes
+// it physically unclickable — hit tests at the checkbox then land on
+// the submit button underneath (elementFromPoint evidence, 2026-11-28:
+// the click went to the button, the widget saw no event). The overlay
+// only ever covers the strip below the slot, whose sole interactive
+// element is that submit button; the button is reachable again the
+// moment the widget solves and the overlay hides — exactly like the
+// failure card, which has always owned its strip. Fields above the
+// slot and the link below the button are never covered.
 export const CAPTCHA_SLOT_CLASS = "relative h-0";
 
 export interface AuthCaptchaHandle {
@@ -211,9 +223,7 @@ export function AuthCaptcha({
   return (
     <div className={CAPTCHA_SLOT_CLASS} data-testid="auth-captcha">
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 z-10 ${
-          solved ? "invisible" : ""
-        }`}
+        className={`absolute inset-x-0 top-0 z-10 ${solved ? "invisible" : ""}`}
       >
         <altcha-widget
           ref={setWidgetEl}
