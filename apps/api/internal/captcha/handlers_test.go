@@ -159,7 +159,7 @@ func TestHookRejectsMissingProof(t *testing.T) {
 	svc := newTestService(t)
 	engine := newTestEngine(svc)
 	rec, parsed := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-missing", hookBody(t, "")))
-	if rec.Code != http.StatusBadRequest || parsed.Error.HTTPCode != http.StatusBadRequest {
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusBadRequest {
 		t.Fatalf("status = %d, parsed %+v", rec.Code, parsed)
 	}
 	if !strings.Contains(parsed.Error.Message, "缺少人机验证证明") {
@@ -172,9 +172,12 @@ func TestHookRejectsBadSignature(t *testing.T) {
 	engine := newTestEngine(svc)
 	body := hookBody(t, solvedPayloadWith(t, nil))
 	other := "v1,whsec_" + base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
-	rec, _ := postHook(t, engine, signedHookRequest(t, other, "delivery-badsig", body))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401; body %s", rec.Code, rec.Body.String())
+	rec, parsed := postHook(t, engine, signedHookRequest(t, other, "delivery-badsig", body))
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusUnauthorized {
+		t.Fatalf("status = %d, parsed %+v; body %s", rec.Code, parsed, rec.Body.String())
+	}
+	if !strings.Contains(parsed.Error.Message, "签名无效") {
+		t.Fatalf("message = %q", parsed.Error.Message)
 	}
 }
 
@@ -185,8 +188,8 @@ func TestHookRejectsForgedProof(t *testing.T) {
 		`{"challenge":{"parameters":{"algorithm":"PBKDF2/SHA-256","salt":"00"}},"solution":{"counter":1,"derivedKey":"00"}}`,
 	))
 	rec, parsed := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-forged", hookBody(t, forged)))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, parsed %+v; body %s", rec.Code, parsed, rec.Body.String())
 	}
 	if !strings.Contains(parsed.Error.Message, "人机验证未通过") {
 		t.Fatalf("message = %q", parsed.Error.Message)
@@ -201,8 +204,8 @@ func TestHookRejectsExpiredProof(t *testing.T) {
 		opts.ExpiresAt = &past
 	})
 	rec, parsed := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-expired", hookBody(t, proof)))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, parsed %+v; body %s", rec.Code, parsed, rec.Body.String())
 	}
 	if !strings.Contains(parsed.Error.Message, "已过期") {
 		t.Fatalf("message = %q", parsed.Error.Message)
@@ -230,8 +233,8 @@ func TestHookRejectsReplayButHonoursRedelivery(t *testing.T) {
 
 	// A new delivery carrying the same proof is a replay: rejected.
 	rec, parsed := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-2", body))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("replay status = %d, body %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusBadRequest {
+		t.Fatalf("replay status = %d, parsed %+v; body %s", rec.Code, parsed, rec.Body.String())
 	}
 	if !strings.Contains(parsed.Error.Message, "已被使用") {
 		t.Fatalf("message = %q", parsed.Error.Message)
@@ -241,8 +244,8 @@ func TestHookRejectsReplayButHonoursRedelivery(t *testing.T) {
 func TestHookUnconfiguredFailsClosed(t *testing.T) {
 	svc := NewService(config.Captcha{}, nil)
 	engine := newTestEngine(svc)
-	rec, _ := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-x", hookBody(t, "")))
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500 (fail closed)", rec.Code)
+	rec, parsed := postHook(t, engine, signedHookRequest(t, testHookSecretValue, "delivery-x", hookBody(t, "")))
+	if rec.Code != http.StatusOK || parsed.Error.HTTPCode != http.StatusInternalServerError || parsed.Error.Message == "" {
+		t.Fatalf("status = %d, parsed %+v (fail closed = error object present)", rec.Code, parsed)
 	}
 }
