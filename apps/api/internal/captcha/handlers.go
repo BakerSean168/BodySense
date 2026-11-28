@@ -62,7 +62,7 @@ func (s *Service) handleBeforeUserCreated(c *gin.Context) {
 		// Fail closed: while the gate cannot run, Supabase must not
 		// create accounts, so the hook errors instead of allowing.
 		log.Error("auth_hook_called_while_unconfigured")
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "hook_not_configured"})
+		hookReject(c, http.StatusInternalServerError, "注册服务暂时不可用，请稍后重试")
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxHookBodyBytes))
@@ -111,10 +111,16 @@ func (s *Service) handleBeforeUserCreated(c *gin.Context) {
 	}
 }
 
-// hookReject answers in the Supabase hook protocol: the status code plus
-// an error object whose message propagates to the signup caller.
-func hookReject(c *gin.Context, status int, message string) {
-	c.JSON(status, gin.H{
-		"error": gin.H{"http_code": status, "message": message},
+// hookReject answers in the Supabase hook protocol. gotrue reads the
+// error object only on a 200 response and propagates error.http_code
+// and error.message to the signup caller; any non-200 status is a hook
+// transport failure to gotrue and surfaces as a generic 500 (a 400, for
+// example, becomes "Invalid payload sent to hook", a 401 "Hook requires
+// authorization token"). Rejections therefore always travel as HTTP 200
+// with the intended client-facing code in the body; the signup is still
+// denied, because a non-empty error message is what makes gotrue reject.
+func hookReject(c *gin.Context, clientCode int, message string) {
+	c.JSON(http.StatusOK, gin.H{
+		"error": gin.H{"http_code": clientCode, "message": message},
 	})
 }
