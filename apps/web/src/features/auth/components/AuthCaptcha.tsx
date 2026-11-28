@@ -19,13 +19,19 @@ import { apiUrl } from "@/lib/api-url";
 // never appeared.
 const WIDGET_LOAD_TIMEOUT_MS = 10_000;
 
-// The widget box and the load-failure message share this fixed-height
-// slot so the form's total height never changes when the captcha state
-// flips: a load failure must not shove the fields and the submit button
-// around, and the failure copy + retry live inside the slot instead of
-// adding new vertical height to the page. 72px is the slot the auth ink
-// board was measured against with the previous widget.
-export const CAPTCHA_SLOT_CLASS = "mt-5 h-[72px]";
+// The slot reserves no vertical space in the form flow, in any state.
+// Measured on the register ink board at 390x844: everything except the
+// captcha block totals 843.6px of the 844px viewport, so ANY in-flow
+// captcha height pushes the submit button, the bottom link and the page
+// itself past the first screen (the Turnstile-era layout only ever fit
+// because its unconfigured state floated at zero height; a real widget
+// in a 72px in-flow slot overflows the page by ~92px). The widget and
+// the failure card therefore render as overlays anchored at this slot:
+// the card is visible while solving, hides once verified (the proof
+// lives in the handle, not in the layout), and the failure card stays
+// anchored here, visible and clickable. The form's total height is
+// identical in every captcha state by construction.
+export const CAPTCHA_SLOT_CLASS = "relative h-0";
 
 export interface AuthCaptchaHandle {
   /** The solved ALTCHA payload, or null while unsolved/failed. */
@@ -52,6 +58,7 @@ export function AuthCaptcha({
   const waitersRef = useRef<Array<(proof: string | null) => void>>([]);
   const interactedRef = useRef(false);
   const [failed, setFailed] = useState(false);
+  const [solved, setSolved] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
   const failureCallbackRef = useRef(onLoadFailureChange);
 
@@ -67,6 +74,7 @@ export function AuthCaptcha({
 
   const markFailed = useCallback(() => {
     interactedRef.current = true;
+    setSolved(false);
     setFailed(true);
     failureCallbackRef.current?.(true);
     settleWaiters(null);
@@ -119,6 +127,7 @@ export function AuthCaptcha({
           : undefined) ?? readHiddenPayload(widgetEl);
       if (payload) {
         proofRef.current = payload;
+        setSolved(true);
         settleWaiters(payload);
       }
     };
@@ -128,6 +137,9 @@ export function AuthCaptcha({
         : undefined;
       if (state) {
         interactedRef.current = true;
+      }
+      if (state === "verifying") {
+        setSolved(false);
       }
       if (state === "error" || state === "expired") {
         markFailed();
@@ -158,6 +170,7 @@ export function AuthCaptcha({
       },
       reset: () => {
         proofRef.current = null;
+        setSolved(false);
         widgetEl?.reset?.();
       },
     }),
@@ -167,6 +180,7 @@ export function AuthCaptcha({
   const retry = () => {
     interactedRef.current = false;
     proofRef.current = null;
+    setSolved(false);
     setFailed(false);
     failureCallbackRef.current?.(false);
     setLoadAttempt((value) => value + 1);
@@ -174,36 +188,41 @@ export function AuthCaptcha({
 
   if (failed) {
     return (
-      <div
-        className={`${CAPTCHA_SLOT_CLASS} flex flex-col justify-center`}
-        data-testid="auth-captcha-failed"
-      >
-        <p
-          role="alert"
-          className="text-[13px] leading-[1.2] font-semibold text-[var(--ui-danger)]"
-        >
-          人机验证加载失败，可能是网络波动或浏览器拦截导致的。
-        </p>
-        <button
-          type="button"
-          onClick={retry}
-          className="mt-2 self-start text-[13px] leading-[1.2] font-semibold text-[var(--ui-primary)] underline underline-offset-4"
-        >
-          重新加载验证
-        </button>
+      <div className={CAPTCHA_SLOT_CLASS} data-testid="auth-captcha-failed">
+        <div className="absolute inset-x-0 top-0 z-10 rounded-lg border border-[var(--ui-line)] bg-[var(--ui-paper)] px-4 py-3">
+          <p
+            role="alert"
+            className="text-[13px] leading-[1.2] font-semibold text-[var(--ui-danger)]"
+          >
+            人机验证加载失败，可能是网络波动或浏览器拦截导致的。
+          </p>
+          <button
+            type="button"
+            onClick={retry}
+            className="mt-2 text-[13px] leading-[1.2] font-semibold text-[var(--ui-primary)] underline underline-offset-4"
+          >
+            重新加载验证
+          </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className={CAPTCHA_SLOT_CLASS} data-testid="auth-captcha">
-      <altcha-widget
-        ref={setWidgetEl}
-        challenge={apiUrl("/api/v1/captcha/challenge")}
-        name="altcha"
-        auto="onload"
-        language="zh-cn"
-      />
+      <div
+        className={`pointer-events-none absolute inset-x-0 top-0 z-10 ${
+          solved ? "invisible" : ""
+        }`}
+      >
+        <altcha-widget
+          ref={setWidgetEl}
+          challenge={apiUrl("/api/v1/captcha/challenge")}
+          name="altcha"
+          auto="onload"
+          language="zh-cn"
+        />
+      </div>
     </div>
   );
 }

@@ -37,14 +37,27 @@ afterEach(() => {
 });
 
 describe("AuthCaptcha", () => {
-  it("renders the widget in the fixed-height slot, solving on load against the API", () => {
+  it("renders the widget in the zero-height slot, solving on load against the API", () => {
     const { container } = render(<AuthCaptcha captchaRef={createRef()} />);
     const slot = screen.getByTestId("auth-captcha");
     expect(slot.className).toContain(CAPTCHA_SLOT_CLASS);
-    expect(slot.className).toContain("h-[72px]");
+    expect(slot.className).toContain("h-0");
     const el = widgetEl(container);
     expect(el.getAttribute("challenge")).toContain("/api/v1/captcha/challenge");
     expect(el.getAttribute("auto")).toBe("onload");
+  });
+
+  it("hides the widget overlay once verified, keeping the proof", () => {
+    const ref = createRef<AuthCaptchaHandle>();
+    const { container } = render(<AuthCaptcha captchaRef={ref} />);
+    const overlay = screen.getByTestId("auth-captcha")
+      .firstElementChild as HTMLElement;
+    expect(overlay.className).not.toContain("invisible");
+    act(() => {
+      fireVerified(widgetEl(container), "payload-1");
+    });
+    expect(overlay.className).toContain("invisible");
+    expect(ref.current?.getProof()).toBe("payload-1");
   });
 
   it("exposes the solved payload through the handle", async () => {
@@ -83,7 +96,7 @@ describe("AuthCaptcha", () => {
     fireState(widgetEl(container), "error");
     const failedSlot = await screen.findByTestId("auth-captcha-failed");
     expect(failedSlot.className).toContain(CAPTCHA_SLOT_CLASS);
-    expect(failedSlot.className).toContain("h-[72px]");
+    expect(failedSlot.className).toContain("h-0");
     expect(screen.getByRole("alert").textContent).toContain("人机验证加载失败");
     expect(onLoadFailureChange).toHaveBeenCalledWith(true);
     expect(container.querySelector("altcha-widget")).toBeNull();
