@@ -60,6 +60,17 @@ describe("AuthCaptcha", () => {
     expect(ref.current?.getProof()).toBe("payload-1");
   });
 
+  it("keeps the widget overlay hit-testable so the checkbox stays clickable", () => {
+    render(<AuthCaptcha captchaRef={createRef()} />);
+    const overlay = screen.getByTestId("auth-captcha")
+      .firstElementChild as HTMLElement;
+    // A pointer-events-none overlay makes the widget physically
+    // unclickable: hit tests fall through to the submit button beneath
+    // it (production defect, 2026-11-28). The overlay must own its
+    // strip while visible, like the failure card does.
+    expect(overlay.className).not.toContain("pointer-events-none");
+  });
+
   it("exposes the solved payload through the handle", async () => {
     const ref = createRef<AuthCaptchaHandle>();
     const { container } = render(<AuthCaptcha captchaRef={ref} />);

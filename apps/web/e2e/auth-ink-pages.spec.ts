@@ -151,5 +151,64 @@ for (const vp of viewports) {
       await page.getByRole("link", { name: "登录" }).click();
       await expect(page).toHaveURL(/\/login$/);
     });
+
+    test(`register captcha widget takes a real click and solves (${vp.name})`, async ({
+      page,
+    }) => {
+      // Gate the challenge request: with auto=onload the fetch is what
+      // starts verification, so holding it keeps the widget in its
+      // unverified, clickable state until released below.
+      let releaseChallenge!: () => void;
+      const challengeGate = new Promise<void>((resolve) => {
+        releaseChallenge = resolve;
+      });
+      await page.route("**/api/v1/captcha/challenge*", async (route) => {
+        await challengeGate;
+        await route.continue();
+      });
+      await page.goto("/register");
+      await expect(page.getByTestId("auth-register-page")).toBeVisible({
+        timeout: 30_000,
+      });
+      const widget = page.locator("altcha-widget");
+      await expect(widget).toBeVisible({ timeout: 30_000 });
+      await page.evaluate(() => {
+        const el = document.querySelector("altcha-widget");
+        el?.addEventListener("statechange", (event) => {
+          const state = (event as CustomEvent<{ state?: string }>).detail
+            ?.state;
+          const prev = el.getAttribute("data-e2e-states") ?? "";
+          el.setAttribute(
+            "data-e2e-states",
+            prev ? `${prev},${state ?? ""}` : (state ?? ""),
+          );
+        });
+      });
+
+      // A real click on the checkbox, which sits inside the widget's
+      // shadow DOM at a measured (24, 24) offset from the host's
+      // top-left. Playwright's hit-target check makes this click fail
+      // outright while any other element intercepts the point — the
+      // regression this guards: a pointer-events-none overlay let the
+      // click fall through to the submit button, so the widget could
+      // never be clicked in production (2026-11-28).
+      await widget.click({ position: { x: 24, y: 24 } });
+      releaseChallenge();
+
+      // The widget solves, reports verified and hides its overlay; the
+      // solved proof is carried in its hidden form input.
+      await expect(
+        page.locator('[data-testid="auth-captcha"] > div'),
+      ).toHaveClass(/invisible/, { timeout: 15_000 });
+      const states = await widget.getAttribute("data-e2e-states");
+      expect(states?.split(",")).toContain("verified");
+      const proofLength = await page.evaluate(() => {
+        const input = document.querySelector<HTMLInputElement>(
+          'altcha-widget input[name="altcha"]',
+        );
+        return input?.value.length ?? 0;
+      });
+      expect(proofLength).toBeGreaterThan(100);
+    });
   });
 }
