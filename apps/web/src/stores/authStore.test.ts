@@ -1,3 +1,4 @@
+import { AuthError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useAuthStore } from "./authStore";
 
@@ -145,6 +146,45 @@ describe("Supabase Auth browser session adapter", () => {
     );
     await useAuthStore.getState().register("test@example.com", "password123");
     expect(useAuthStore.getState().user?.id).toBe(USER_ID);
+  });
+
+  it("surfaces the Supabase message when sign-up is rejected", async () => {
+    client.signUp.mockResolvedValue({
+      data: { session: null },
+      error: new AuthError("缺少人机验证证明，请完成验证后再注册", 400),
+    });
+    await expect(
+      useAuthStore
+        .getState()
+        .register("test@example.com", "password123", "altcha-proof"),
+    ).rejects.toThrow("缺少人机验证证明");
+    expect(useAuthStore.getState().error).toBe(
+      "缺少人机验证证明，请完成验证后再注册",
+    );
+  });
+
+  it("falls back to the generic message for non-Supabase sign-up failures", async () => {
+    client.signUp.mockResolvedValue({
+      data: { session: null },
+      error: new Error("network down"),
+    });
+    await expect(
+      useAuthStore.getState().register("test@example.com", "password123"),
+    ).rejects.toThrow("network down");
+    expect(useAuthStore.getState().error).toBe(
+      "注册失败，请检查邮箱、密码或人机验证状态",
+    );
+  });
+
+  it("surfaces the Supabase message when sign-in is rejected", async () => {
+    client.signInWithPassword.mockResolvedValue({
+      data: { session: null },
+      error: new AuthError("Invalid login credentials", 400),
+    });
+    await expect(
+      useAuthStore.getState().login("test@example.com", "password123"),
+    ).rejects.toThrow("Invalid login credentials");
+    expect(useAuthStore.getState().error).toBe("Invalid login credentials");
   });
 
   it("deduplicates parallel refresh requests via the hosted Auth SDK", async () => {

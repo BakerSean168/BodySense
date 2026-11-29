@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { getCurrentUser } from "@/generated/api/bodysense";
 import { apiUrl } from "@/lib/api-url";
 import { getSupabaseClient } from "@/features/auth/services/supabase";
+import { AuthError } from "@supabase/supabase-js";
 import type { Session } from "@supabase/supabase-js";
 
 interface User {
@@ -34,6 +35,13 @@ interface AuthState {
   fetchUser: () => Promise<void>;
   clearError: () => void;
 }
+
+// Surface Supabase's own error message when it sends one (the Before User
+// Created hook's rejection reasons travel back this way). The generic text
+// is only a fallback for failures that carry no message of their own; our
+// synthetic errors are not AuthErrors, so they keep the fallback.
+const authErrorMessage = (error: unknown, fallback: string): string =>
+  error instanceof AuthError && error.message.trim() ? error.message : fallback;
 
 let refreshPromise: Promise<boolean> | null = null;
 let verifySessionPromise: Promise<boolean> | null = null;
@@ -197,7 +205,7 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       });
       await get().fetchUser();
     } catch (error) {
-      set({ error: "登录失败，请检查邮箱和密码" });
+      set({ error: authErrorMessage(error, "登录失败，请检查邮箱和密码") });
       throw error;
     } finally {
       set({ isLoading: false });
@@ -230,7 +238,12 @@ export const useAuthStore = create<AuthState>()((set, get) => ({
       });
       await get().fetchUser();
     } catch (error) {
-      set({ error: "注册失败，请检查邮箱、密码或人机验证状态" });
+      set({
+        error: authErrorMessage(
+          error,
+          "注册失败，请检查邮箱、密码或人机验证状态",
+        ),
+      });
       throw error;
     } finally {
       set({ isLoading: false });
