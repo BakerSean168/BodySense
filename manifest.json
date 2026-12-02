@@ -1,0 +1,77 @@
+{
+  "manifestVersion": 1,
+  "id": "bodysense.body",
+  "name": "BodySense",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "bodysense"
+  },
+  "engines": {
+    "memoflowPluginApi": ">=1.0.0 <2.0.0"
+  },
+  "platforms": ["desktop"],
+  "activation": [
+    "page:body",
+    "tool:bodysense_body_summary",
+    "tool:bodysense_assessment_get",
+    "tool:bodysense_training_plan_get"
+  ],
+  "artifacts": ["ui/index.html", "context/schema.json", "mcp/adapter.json"],
+  "ui": {
+    "entry": "ui/index.html",
+    "bridge": "memoflow/1"
+  },
+  "capabilities": {
+    "imports": [
+      "goal.read:selected",
+      "task.propose",
+      "relation.link:selected",
+      "context.read:own",
+      "context.write:own",
+      "notification.emit:self"
+    ],
+    "exports": [
+      "plugin.bodysense.body.summary",
+      "plugin.bodysense.body.assessment.get",
+      "plugin.bodysense.body.training_plan.get"
+    ]
+  },
+  "context": {
+    "datasets": [
+      {
+        "id": "bodysense.body",
+        "schemaVersion": 1,
+        "objectTypes": ["assessment", "metric", "injury", "training_plan"],
+        "layers": ["daily", "digest"],
+        "retention": {},
+        "sensitivity": "private",
+        "writePolicy": "user_confirmed"
+      }
+    ]
+  },
+  "contributes": {
+    "pages": [
+      {
+        "id": "body",
+        "title": "身体",
+        "path": "/plugins/bodysense/body",
+        "view": "main"
+      }
+    ],
+    "cards": [
+      {
+        "id": "body-summary",
+        "kind": "summary",
+        "tool": "bodysense_assessment_get"
+      }
+    ]
+  },
+  "settingsSchema": {
+    "type": "object",
+    "additionalProperties": false
+  },
+  "network": {
+    "connectOrigins": [],
+    "resourceOrigins": []
+  }
+}

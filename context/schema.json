@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BodySense confirmed context summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "datasetId",
+    "objectType",
+    "objectId",
+    "revision",
+    "status",
+    "sourceRef",
+    "observedAt",
+    "layer",
+    "summary"
+  ],
+  "properties": {
+    "datasetId": {
+      "const": "bodysense.body"
+    },
+    "objectType": {
+      "enum": ["assessment", "training_plan"]
+    },
+    "objectId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "status": {
+      "const": "user_confirmed"
+    },
+    "sourceRef": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "layer": {
+      "enum": ["daily", "digest"]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 8000
+    }
+  }
+}
