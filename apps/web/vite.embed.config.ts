@@ -12,6 +12,10 @@ export default defineConfig((env) => {
       ...config.resolve,
       alias: {
         ...config.resolve?.alias,
+        "../model/vanatomePin": path.resolve(
+          import.meta.dirname,
+          "src/embed/atlasPin.ts",
+        ),
         // Embedded diagnostics must not initialize auth or contact the old API.
         "@/lib/clientDiagnostics": path.resolve(
           import.meta.dirname,

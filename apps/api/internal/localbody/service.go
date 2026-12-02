@@ -152,3 +152,40 @@ func (s *Service) document(ctx context.Context, kind, id string) (Projection, er
 	result.AsOf = observed
 	return result, nil
 }
+
+// ContextSummary is the only payload eligible for S2 context.write. It carries
+// a summary, never Document.Payload or a full measurement/fact/safety history.
+type ContextSummary struct {
+	DatasetID  string `json:"datasetId"`
+	ObjectType string `json:"objectType"`
+	ObjectID   string `json:"objectId"`
+	Revision   int64  `json:"revision"`
+	Status     string `json:"status"`
+	SourceRef  string `json:"sourceRef"`
+	ObservedAt string `json:"observedAt"`
+	Layer      string `json:"layer"`
+	Summary    string `json:"summary"`
+}
+
+// PrepareContextSummary reads confirmation from the domain database, never a
+// model-supplied flag. This is intentionally absent from the read-only MCP API.
+// TODO(宿主接口): after the exact user confirmation command, deliver this DTO
+// through context.write:own. Await S2 conflict and write receipts; do not write
+// Markdown or the host index directly, nor mark delivery complete beforehand.
+func (s *Service) PrepareContextSummary(ctx context.Context, kind, id, layer string) (ContextSummary, error) {
+	if (kind != "assessment" && kind != "training_plan") || id == "" || (layer != "daily" && layer != "digest") {
+		return ContextSummary{}, errors.New("invalid context summary scope")
+	}
+	p, err := s.document(ctx, kind, id)
+	if err != nil {
+		return ContextSummary{}, err
+	}
+	if p.Status != "user_confirmed" {
+		return ContextSummary{}, errors.New("confirmed document required")
+	}
+	d, ok := p.Data.(Document)
+	if !ok {
+		return ContextSummary{}, errors.New("document unavailable")
+	}
+	return ContextSummary{DatasetID: "bodysense.body", ObjectType: kind, ObjectID: d.ID, Revision: p.Revision, Status: p.Status, SourceRef: p.Source, ObservedAt: p.AsOf, Layer: layer, Summary: d.Summary}, nil
+}

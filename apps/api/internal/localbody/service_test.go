@@ -40,6 +40,15 @@ func TestConfirmedReadBoundaryAndProfileIsolation(t *testing.T) {
 	if err != nil || p.Status != "not_found" {
 		t.Fatalf("unsafe query: %+v, %v", p, err)
 	}
+	summary, err := s.PrepareContextSummary(ctx, "assessment", "confirmed", "digest")
+	if err != nil || summary.Summary != "confirmed summary" || summary.Revision != 1 || summary.DatasetID != "bodysense.body" {
+		t.Fatalf("summary boundary: %+v, %v", summary, err)
+	}
+	for _, invalid := range [][3]string{{"assessment", "draft", "daily"}, {"metric", "confirmed", "daily"}, {"assessment", "confirmed", "other"}} {
+		if _, err := s.PrepareContextSummary(ctx, invalid[0], invalid[1], invalid[2]); err == nil {
+			t.Fatalf("accepted invalid context scope %v", invalid)
+		}
+	}
 	other, err := Open(ctx, filepath.Join(root, "profile-b", "data"), filepath.Join(root, "profile-b", "assets"))
 	if err != nil {
 		t.Fatal(err)
