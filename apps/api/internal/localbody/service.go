@@ -77,7 +77,7 @@ func Open(ctx context.Context, dataDir, assetsDir string) (*Service, error) {
 	}
 	db.SetMaxOpenConns(1)
 	// DELETE journal makes a stopped-sidecar snapshot self-contained.
-	if _, err = db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA journal_mode=DELETE;"); err != nil {
+	if _, err = db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON;"); err != nil {
 		db.Close()
 		return nil, err
 	}

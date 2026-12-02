@@ -21,6 +21,9 @@ func TestConfirmedReadBoundaryAndProfileIsolation(t *testing.T) {
 	if err != nil || p.Status != "empty" || p.Revision != 0 {
 		t.Fatalf("empty projection: %+v, %v", p, err)
 	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO sessions VALUES ('s','missing','{}','active',1)`); err == nil {
+		t.Fatal("session accepted without a plan")
+	}
 	// Seed synthetic data inside the owner package, never by exposing SQL to UI/MCP.
 	_, err = s.db.ExecContext(ctx, `INSERT INTO assessments VALUES
  ('draft','not publishable','{}','draft','2026-12-03T00:00:00Z',2),
