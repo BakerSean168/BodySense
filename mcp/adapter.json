@@ -1,6 +1,6 @@
 {
   "transport": "stdio",
-  "binaryPattern": "bin/{os}-{arch}/bodysense-kernel",
+  "binaryPattern": "bin/{os}-{arch}/bodysense-kernel{exe}",
   "args": [
     "--data-dir",
     "${pluginDataDir}",
