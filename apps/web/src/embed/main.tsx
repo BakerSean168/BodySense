@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import {
   QueryClient,
   QueryClientProvider,
@@ -19,7 +19,13 @@ const Summary = z.object({
   asOf: z.string(),
   revision: z.number().int().nonnegative(),
   status: z.string(),
-  data: z.object({ facts: z.array(z.unknown()), assetsAvailable: z.boolean() }),
+  data: z.object({
+    factCount: z.number().int().nonnegative(),
+    measurementCount: z.number().int().nonnegative(),
+    episodeCount: z.number().int().nonnegative(),
+    restrictionCount: z.number().int().nonnegative(),
+    assetsAvailable: z.boolean(),
+  }),
 });
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
@@ -51,7 +57,20 @@ function Workspace({ bridge }: { bridge: EmbedBridge }) {
             修订 {query.data.revision} · {query.data.status}
           </p>
           {/* Existing selector remains authoritative; records transport awaits its frozen DTO. */}
-          <BodyOverview snapshot={null} />
+          <BodyOverview
+            snapshot={
+              query.data.status === "empty"
+                ? {
+                    user_id: "local",
+                    current_revision: 0,
+                    facts: [],
+                    observations: [],
+                    episodes: [],
+                    hypotheses: [],
+                  }
+                : null
+            }
+          />
           <p>本地测量、评估与计划可通过 BodySense 只读工具读取。</p>
           <button
             disabled={!query.data.data.assetsAvailable || failed3D}
