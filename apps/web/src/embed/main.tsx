@@ -71,7 +71,24 @@ function Workspace({ bridge }: { bridge: EmbedBridge }) {
                 : null
             }
           />
-          <p>本地测量、评估与计划可通过 BodySense 只读工具读取。</p>
+          <dl className="grid grid-cols-2 gap-3" aria-label="本地记录数量">
+            <div>
+              <dt>测量</dt>
+              <dd>{query.data.data.measurementCount}</dd>
+            </div>
+            <div>
+              <dt>身体事实</dt>
+              <dd>{query.data.data.factCount}</dd>
+            </div>
+            <div>
+              <dt>Episode</dt>
+              <dd>{query.data.data.episodeCount}</dd>
+            </div>
+            <div>
+              <dt>安全限制记录</dt>
+              <dd>{query.data.data.restrictionCount}</dd>
+            </div>
+          </dl>
           <button
             disabled={!query.data.data.assetsAvailable || failed3D}
             onClick={() => setShow3D(!show3D)}

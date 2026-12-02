@@ -37,7 +37,7 @@ try {
         [
           "build",
           "-trimpath",
-          "-ldflags=-s -w",
+          `-ldflags=-s -w -X main.version=${manifest.version}`,
           "-o",
           path.join(
             dir,

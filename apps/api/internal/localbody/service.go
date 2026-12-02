@@ -51,6 +51,11 @@ func Open(ctx context.Context, dataDir, assetsDir string) (*Service, error) {
 			return nil, errors.New("invalid profile directory")
 		}
 	}
+	for _, dir := range []string{dataDir, assetsDir} {
+		if err := os.Chmod(dir, 0700); err != nil {
+			return nil, err
+		}
+	}
 	path := filepath.Join(dataDir, "body.sqlite")
 	// Reject a symlink at the database boundary, including pre-existing files.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
@@ -72,7 +77,21 @@ func Open(ctx context.Context, dataDir, assetsDir string) (*Service, error) {
 	}
 	db.SetMaxOpenConns(1)
 	// DELETE journal makes a stopped-sidecar snapshot self-contained.
-	if _, err = db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA journal_mode=DELETE;"+schema); err != nil {
+	if _, err = db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA journal_mode=DELETE;"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx, schema); err != nil {
+		_ = tx.Rollback()
+		db.Close()
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
 		db.Close()
 		return nil, err
 	}

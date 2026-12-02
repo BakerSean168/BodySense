@@ -13,6 +13,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+var version = "0.1.0"
+
 type GetInput struct {
 	ID string `json:"id,omitempty" jsonschema:"Optional object ID; omitted selects latest confirmed document"`
 }
@@ -42,7 +44,7 @@ func run() error {
 	if *health {
 		return nil
 	}
-	server := mcp.NewServer(&mcp.Implementation{Name: "bodysense.body", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "bodysense.body", Version: version}, nil)
 	annotations := &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)}
 	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_body_summary", Description: "Read bounded local body summary; no clinical inference", Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, localbody.Projection, error) {
 		p, e := service.BodySummary(ctx)
