@@ -113,3 +113,8 @@ storybook-static
 reports/delivery/delivery-manifest-*.json
 reports/delivery/delivery-run-summary-*.json
 reports/delivery/platform-audit-*.json
+
+# Built offline plugin artifacts
+/ui/
+/bin/
+/dist/plugin/

@@ -1,0 +1,15 @@
+{
+  "transport": "stdio",
+  "binaryPattern": "bin/{os}-{arch}/bodysense-kernel{exe}",
+  "args": [
+    "--data-dir",
+    "${pluginDataDir}",
+    "--assets-dir",
+    "${pluginAssetsDir}"
+  ],
+  "tools": {
+    "plugin.bodysense.body.summary": "bodysense_body_summary",
+    "plugin.bodysense.body.assessment.get": "bodysense_assessment_get",
+    "plugin.bodysense.body.training_plan.get": "bodysense_training_plan_get"
+  }
+}

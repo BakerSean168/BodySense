@@ -36,6 +36,13 @@
       "options": {
         "command": "node scripts/quality/run-component-tests.mjs"
       }
+    },
+    "embed": {
+      "executor": "nx:run-commands",
+      "outputs": ["{workspaceRoot}/ui"],
+      "options": {
+        "command": "pnpm exec vite build --config apps/web/vite.embed.config.ts && node scripts/plugin/normalize-ui.mjs"
+      }
     }
   }
 }
