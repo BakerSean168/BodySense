@@ -21,10 +21,24 @@ const Message = z
     protocol: z.literal("memoflow/1"),
     nonce: z.string().min(16).max(256),
     method: z.enum(["initialize", "hostContext", "toolResult", "dispose"]),
-    id: z.string().max(128).optional(),
+    requestId: z.string().max(128).optional(),
     payload: z.unknown().optional(),
   })
   .strict();
+
+// Stable codes cross the UI boundary; host error text never does.
+export type BridgeErrorCode =
+  | "bridge_not_initialized"
+  | "bridge_disposed"
+  | "tool_call_timeout"
+  | "tool_call_failed"
+  | "tool_result_invalid";
+export class BridgeError extends Error {
+  constructor(readonly code: BridgeErrorCode) {
+    super(code);
+    this.name = "BridgeError";
+  }
+}
 export const readTools = [
   "bodysense_body_summary",
   "bodysense_assessment_get",
@@ -75,38 +89,45 @@ export class EmbedBridge {
       const context = Context.safeParse(m.payload);
       if (context.success) this.onContext(context.data);
     }
-    if (m.method === "toolResult" && m.id) {
-      const p = this.pending.get(m.id);
+    if (m.method === "toolResult" && m.requestId) {
+      const p = this.pending.get(m.requestId);
       if (!p) return;
-      this.pending.delete(m.id);
+      this.pending.delete(m.requestId);
       clearTimeout(p.timer);
       const result = z
         .object({
           result: z.unknown().optional(),
-          error: z.string().optional(),
+          error: z
+            .union([
+              z.string(),
+              z.object({ code: z.string(), message: z.string().optional() }),
+            ])
+            .optional(),
         })
         .safeParse(m.payload);
-      if (!result.success || result.data.error)
-        p.reject(new Error("读取身体数据失败，请重试"));
+      if (!result.success) p.reject(new BridgeError("tool_result_invalid"));
+      else if (result.data.error) p.reject(new BridgeError("tool_call_failed"));
       else p.resolve(result.data.result);
     }
   };
   callTool(name: (typeof readTools)[number], args = {}): Promise<unknown> {
-    if (!this.nonce || this.disposed)
-      return Promise.reject(new Error("宿主尚未初始化"));
-    const id = crypto.randomUUID();
+    if (this.disposed)
+      return Promise.reject(new BridgeError("bridge_disposed"));
+    if (!this.nonce)
+      return Promise.reject(new BridgeError("bridge_not_initialized"));
+    const requestId = crypto.randomUUID();
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new Error("读取超时，请重试"));
+        this.pending.delete(requestId);
+        reject(new BridgeError("tool_call_timeout"));
       }, 15000);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(requestId, { resolve, reject, timer });
       window.parent.postMessage(
         {
           protocol: "memoflow/1",
           nonce: this.nonce,
           method: "callTool",
-          id,
+          requestId,
           payload: { name, arguments: args },
         },
         "*",
@@ -119,7 +140,7 @@ export class EmbedBridge {
     window.removeEventListener("message", this.receive);
     for (const p of this.pending.values()) {
       clearTimeout(p.timer);
-      p.reject(new Error("插件已停用"));
+      p.reject(new BridgeError("bridge_disposed"));
     }
     this.pending.clear();
     this.onContext(null);
