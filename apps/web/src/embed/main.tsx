@@ -131,6 +131,9 @@ function App() {
       setContext(c);
     });
     setBridge(connection);
+    // The frozen protocol has the plugin initiate initialize; on rejection the
+    // waiting copy above remains (a dedicated failure state is a later slice).
+    void connection.initialize().catch(() => {});
     return () => {
       connection.dispose();
       client.clear();
