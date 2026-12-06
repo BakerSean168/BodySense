@@ -43,7 +43,10 @@
         "schemaVersion": 1,
         "objectTypes": ["assessment", "metric", "injury", "training_plan"],
         "layers": ["daily", "digest"],
-        "retention": {},
+        "retention": {
+          "dailyDays": 90,
+          "digest": "keep"
+        },
         "sensitivity": "private",
         "writePolicy": "user_confirmed"
       }
