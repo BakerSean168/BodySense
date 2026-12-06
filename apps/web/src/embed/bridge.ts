@@ -20,7 +20,7 @@ const Message = z
   .object({
     protocol: z.literal("memoflow/1"),
     nonce: z.string().min(16).max(256),
-    method: z.enum(["hostContext", "toolResult", "dispose"]),
+    method: z.enum(["hostContext", "toolResult"]),
     requestId: z.string().max(128).optional(),
     payload: z.unknown().optional(),
   })
@@ -104,6 +104,36 @@ const InitializeResult = z
       .strict(),
   })
   .strict();
+const Capability = z.string().regex(/^(?:memoflow|plugin)\.[a-z0-9.:_-]+$/);
+const CallToolResult = z.object({ result: z.unknown() }).strict();
+const WriteOwnContextInput = z
+  .object({
+    datasetId: z.literal("bodysense.body"),
+    objectType: z.enum(["assessment", "training_plan"]),
+    objectId: z.string().min(1),
+    revision: z.string().min(1).nullable(),
+    status: z.literal("user_confirmed"),
+    sourceRef: z.string().min(1),
+    observedAt: z.string().min(1),
+    layer: z.enum(["daily", "digest"]),
+    summary: z.string().min(1),
+  })
+  .strict();
+export type WriteOwnContextInput = z.infer<typeof WriteOwnContextInput>;
+const ContextDocument = z
+  .object({
+    datasetId: z.literal("bodysense.body"),
+    objectType: z.enum(["assessment", "training_plan"]),
+    objectId: z.string().min(1),
+    layer: z.enum(["daily", "digest"]),
+    status: z.literal("user_confirmed"),
+    sourceRef: z.string().min(1),
+    observedAt: z.string().min(1),
+    revision: z.string().min(1),
+    content: z.string(),
+  })
+  .strict();
+export type ContextDocument = z.infer<typeof ContextDocument>;
 
 // Stable codes cross the UI boundary; host error text never does.
 export type BridgeErrorCode =
@@ -112,6 +142,7 @@ export type BridgeErrorCode =
   | "tool_call_timeout"
   | "tool_call_failed"
   | "tool_result_invalid"
+  | "invalid_input"
   | "initialize_failed";
 export interface BridgeErrorDetails {
   code: string;
@@ -134,23 +165,26 @@ export const readTools = [
   "bodysense_training_plan_get",
 ] as const;
 
+type PendingEntry = {
+  resolve: (v: unknown) => void;
+  reject: (e: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
+} & (
+  | { method: "initialize"; session: string }
+  | { method: "callTool" }
+  | { method: "legacyCallTool" }
+);
+
 export class EmbedBridge {
   // Legacy old-envelope field: initialize no longer assigns it; only callTool's
   // old send body still references it and leaves with its migration slice.
   private nonce: string | null = null;
   private disposed = false;
   private initialized = false;
+  private session: string | null = null;
   private pluginRef: { id: string; version: string } | null = null;
   private initializePromise: Promise<void> | null = null;
-  private initializeId: string | null = null;
-  private pending = new Map<
-    string,
-    {
-      resolve: (v: unknown) => void;
-      reject: (e: Error) => void;
-      timer: ReturnType<typeof setTimeout>;
-    }
-  >();
+  private pending = new Map<string, PendingEntry>();
   constructor(private onContext: (c: HostContext | null) => void) {
     window.addEventListener("message", this.receive);
   }
@@ -177,13 +211,14 @@ export class EmbedBridge {
   }
   private sendInitialize(session: string): Promise<void> {
     const id = crypto.randomUUID();
-    this.initializeId = id;
     return new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new BridgeError("initialize_failed"));
       }, 15000);
       this.pending.set(id, {
+        method: "initialize",
+        session,
         resolve: resolve as (v: unknown) => void,
         reject,
         timer,
@@ -212,14 +247,28 @@ export class EmbedBridge {
       this.consumeResponse(response.data);
       return;
     }
+    const responseId = z
+      .object({ id: z.string().min(1).max(128) })
+      .safeParse(event.data);
+    if (responseId.success) {
+      const entry = this.pending.get(responseId.data.id);
+      if (entry && entry.method !== "legacyCallTool") {
+        this.pending.delete(responseId.data.id);
+        clearTimeout(entry.timer);
+        entry.reject(
+          new BridgeError(
+            entry.method === "initialize"
+              ? "initialize_failed"
+              : "tool_result_invalid",
+          ),
+        );
+        return;
+      }
+    }
     const parsed = Message.safeParse(event.data);
     if (!parsed.success) return;
     const m = parsed.data;
     if (m.nonce !== this.nonce || !this.nonce) return;
-    if (m.method === "dispose") {
-      this.dispose();
-      return;
-    }
     if (m.method === "hostContext") {
       const context = Context.safeParse(m.payload);
       if (context.success) this.onContext(context.data);
@@ -246,15 +295,28 @@ export class EmbedBridge {
     }
   };
   private consumeResponse(m: UiResponse) {
-    // Only initialize rides the frozen protocol in this slice; callTool and its
-    // receipt still use the legacy envelope until their migration slice.
-    if (this.initializeId === null || m.id !== this.initializeId) return;
     const entry = this.pending.get(m.id);
-    if (!entry) return;
+    if (!entry || entry.method === "legacyCallTool") return;
     this.pending.delete(m.id);
     clearTimeout(entry.timer);
     if (!m.ok) {
-      entry.reject(new BridgeError("initialize_failed", m.error));
+      entry.reject(
+        new BridgeError(
+          entry.method === "initialize"
+            ? "initialize_failed"
+            : "tool_call_failed",
+          m.error,
+        ),
+      );
+      return;
+    }
+    if (entry.method === "callTool") {
+      const result = CallToolResult.safeParse(m.result);
+      if (!result.success) {
+        entry.reject(new BridgeError("tool_result_invalid"));
+        return;
+      }
+      entry.resolve(result.data.result);
       return;
     }
     const result = InitializeResult.safeParse(m.result);
@@ -263,6 +325,7 @@ export class EmbedBridge {
       return;
     }
     this.initialized = true;
+    this.session = entry.session;
     this.pluginRef = {
       id: result.data.plugin.id,
       version: result.data.plugin.version,
@@ -280,6 +343,45 @@ export class EmbedBridge {
       },
     });
   }
+  callCapability(capability: string, input: unknown): Promise<unknown> {
+    if (this.disposed)
+      return Promise.reject(new BridgeError("bridge_disposed"));
+    const session = this.session;
+    if (!this.initialized || !session)
+      return Promise.reject(new BridgeError("bridge_not_initialized"));
+    const parsed = Capability.safeParse(capability);
+    if (!parsed.success)
+      return Promise.reject(new BridgeError("invalid_input"));
+    const id = crypto.randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new BridgeError("tool_call_timeout"));
+      }, 15000);
+      this.pending.set(id, { method: "callTool", resolve, reject, timer });
+      window.parent.postMessage(
+        {
+          protocol: 1,
+          session,
+          id,
+          method: "callTool",
+          params: { capability: parsed.data, input },
+        },
+        "*",
+      );
+    });
+  }
+  async writeOwnContext(input: WriteOwnContextInput): Promise<ContextDocument> {
+    const parsed = WriteOwnContextInput.safeParse(input);
+    if (!parsed.success) throw new BridgeError("invalid_input");
+    const result = ContextDocument.safeParse(
+      await this.callCapability("memoflow.context.write:own", parsed.data),
+    );
+    if (!result.success) throw new BridgeError("tool_result_invalid");
+    return result.data;
+  }
+  // Frozen capability traffic uses callCapability above. This legacy read path
+  // remains until the summary read semantics (A/B) are decided.
   callTool(name: (typeof readTools)[number], args = {}): Promise<unknown> {
     if (this.disposed)
       return Promise.reject(new BridgeError("bridge_disposed"));
@@ -291,7 +393,12 @@ export class EmbedBridge {
         this.pending.delete(requestId);
         reject(new BridgeError("tool_call_timeout"));
       }, 15000);
-      this.pending.set(requestId, { resolve, reject, timer });
+      this.pending.set(requestId, {
+        method: "legacyCallTool",
+        resolve,
+        reject,
+        timer,
+      });
       window.parent.postMessage(
         {
           protocol: "memoflow/1",
@@ -305,7 +412,21 @@ export class EmbedBridge {
     });
   }
   dispose() {
+    if (this.disposed) return;
+    if (this.initialized && this.session) {
+      window.parent.postMessage(
+        {
+          protocol: 1,
+          session: this.session,
+          id: crypto.randomUUID(),
+          method: "dispose",
+          params: {},
+        },
+        "*",
+      );
+    }
     this.disposed = true;
+    this.session = null;
     this.nonce = null;
     window.removeEventListener("message", this.receive);
     for (const p of this.pending.values()) {
