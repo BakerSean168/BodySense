@@ -40,7 +40,7 @@
 - 需适配后抽取：旧 `model/` 与 `repository/` 的事实、修订、来源、撤回及 owner 约束；不能把 JSON payload 表视为已经迁完旧账本。
 - 旧迁移在 `apps/api/migrations/`，含 baseline、Supabase identity、episodic notes/erasure 等 SQL；旧 `database/database.go` 使用 Postgres。现有 SQLite schema 不等于这些迁移的自动转换器，未发现该调用链中的 PG→SQLite 数据迁移。
 - `bodysense.body` 是根 manifest 的 dataset ID，不是 SQLite 文件名；`context/schema.json` 才是发布摘要的 JSON Schema。
-- manifest 声明 objectTypes 为 assessment、metric、injury、training_plan；schema 当前仅接受 assessment、training_plan，且 `status=user_confirmed`、revision≥1、layer=daily/digest、summary≤8000，要求 sourceRef 和 observedAt。
+- manifest 声明 objectTypes 为 assessment、metric、injury、training_plan；schema 当前仅接受 assessment、training_plan，且 `status=user_confirmed`、revision 为宿主回填的非空字符串（首写传 null，宿主 mint 64 位十六进制内容哈希并回填，更新回传上次值，过期回 CONFLICT）、layer=daily/digest、summary≤8000，要求 sourceRef 和 observedAt。
 - `retention: {}` 没有确定保留天数。`plugin/README.md` 明记宿主 context.write、dataset opt-out、卸载/删除、备份协调待接；不能将声明解读为已完成宿主索引或写入。
 
 ## Web 前端

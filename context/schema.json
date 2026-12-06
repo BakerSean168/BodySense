@@ -26,8 +26,9 @@
       "minLength": 1
     },
     "revision": {
-      "type": "integer",
-      "minimum": 1
+      "type": "string",
+      "minLength": 1,
+      "description": "Host-minted content-hash revision of the persisted frontmatter. First write sends null; the host mints a 64-character lowercase hex string, writes it into the document frontmatter, and returns it in the write receipt. Updates send back the last minted revision; a stale revision gets CONFLICT. Integers are rejected by the host facade with INVALID_INPUT. This is not the domain integer revision (current_revision) and a domain version number must never be written into this field. No pattern constraint is declared here so the host's hash implementation detail is not locked into the plugin schema."
     },
     "status": {
       "const": "user_confirmed"
