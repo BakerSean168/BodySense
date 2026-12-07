@@ -4,12 +4,15 @@ package localbody
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bodysense/api/internal/domain/trainingplan"
@@ -207,4 +210,120 @@ func (s *Service) PrepareContextSummary(ctx context.Context, kind, id, layer str
 		return ContextSummary{}, errors.New("document unavailable")
 	}
 	return ContextSummary{DatasetID: "bodysense.body", ObjectType: kind, ObjectID: d.ID, Revision: p.Revision, Status: p.Status, SourceRef: p.Source, ObservedAt: p.AsOf, Layer: layer, Summary: d.Summary}, nil
+}
+
+// TaskProposalKey identifies the single outbox receipt slot for one confirmed
+// plan revision and one operation. The SQLite unique key is the idempotency
+// guard; no background retry or reconciliation reads this table.
+type TaskProposalKey struct {
+	PlanID       string
+	PlanRevision int64
+	Operation    string
+}
+
+type TaskProposalReceipt struct {
+	ID             string `json:"id"`
+	PlanID         string `json:"planId"`
+	PlanRevision   int64  `json:"planRevision"`
+	Operation      string `json:"operation"`
+	SourceRevision string `json:"sourceRevision"`
+	Receipt        any    `json:"receipt"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"createdAt"`
+}
+
+var ErrPlanRevisionNotFound = errors.New("confirmed plan revision not found")
+
+func validProposalKey(key TaskProposalKey) bool {
+	return key.PlanID != "" && len(key.PlanID) <= 128 && key.PlanRevision > 0 &&
+		key.Operation != "" && len(key.Operation) <= 128
+}
+
+// TaskProposal reads the recorded receipt for one key. status "none" with nil
+// data means the plugin may propose; "proposed" means it must not propose again.
+func (s *Service) TaskProposal(ctx context.Context, key TaskProposalKey) (Projection, error) {
+	if !validProposalKey(key) {
+		return Projection{}, errors.New("invalid task proposal key")
+	}
+	receipt, found, err := s.taskProposalReceipt(ctx, key)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return projection("bodysense.body/task_proposal", "none", 0, nil), nil
+	}
+	return projection("bodysense.body/task_proposal", "proposed", key.PlanRevision, receipt), nil
+}
+
+// RecordTaskProposal stores the host receipt only after a successful proposal.
+// Replaying the same key returns the first receipt, so a duplicate confirmation
+// cannot create a second record.
+func (s *Service) RecordTaskProposal(ctx context.Context, key TaskProposalKey, sourceRevision string, receipt json.RawMessage) (Projection, error) {
+	if !validProposalKey(key) || strings.TrimSpace(sourceRevision) == "" || len(sourceRevision) > 4000 {
+		return Projection{}, errors.New("invalid task proposal receipt")
+	}
+	if len(receipt) == 0 || !json.Valid(receipt) {
+		return Projection{}, errors.New("invalid task proposal receipt payload")
+	}
+	var payload any
+	if err := json.Unmarshal(receipt, &payload); err != nil || payload == nil {
+		return Projection{}, errors.New("invalid task proposal receipt payload")
+	}
+	// A receipt must belong to the confirmed revision it was proposed from;
+	// an unknown, draft or newer revision fails closed.
+	var exists int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM training_plans WHERE id=? AND revision=? AND status='user_confirmed'`,
+		key.PlanID, key.PlanRevision).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Projection{}, ErrPlanRevisionNotFound
+		}
+		return Projection{}, err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO task_proposal_outbox
+		 (id,plan_id,plan_revision,operation,source_revision,receipt,status,created_at)
+		 VALUES (?,?,?,?,?,?,'proposed',?)
+		 ON CONFLICT(plan_id,plan_revision,operation) DO NOTHING`,
+		newReceiptID(), key.PlanID, key.PlanRevision, key.Operation, sourceRevision,
+		string(receipt), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return Projection{}, err
+	}
+	recorded, found, err := s.taskProposalReceipt(ctx, key)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return Projection{}, errors.New("task proposal receipt unavailable")
+	}
+	return projection("bodysense.body/task_proposal", "proposed", key.PlanRevision, recorded), nil
+}
+
+func (s *Service) taskProposalReceipt(ctx context.Context, key TaskProposalKey) (TaskProposalReceipt, bool, error) {
+	var receipt TaskProposalReceipt
+	var raw string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id,plan_id,plan_revision,operation,source_revision,receipt,status,created_at
+		 FROM task_proposal_outbox WHERE plan_id=? AND plan_revision=? AND operation=?`,
+		key.PlanID, key.PlanRevision, key.Operation).
+		Scan(&receipt.ID, &receipt.PlanID, &receipt.PlanRevision, &receipt.Operation,
+			&receipt.SourceRevision, &raw, &receipt.Status, &receipt.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TaskProposalReceipt{}, false, nil
+	}
+	if err != nil {
+		return TaskProposalReceipt{}, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt.Receipt); err != nil {
+		return TaskProposalReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+
+func newReceiptID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "tp_" + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	return "tp_" + hex.EncodeToString(b[:])
 }

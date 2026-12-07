@@ -7,7 +7,13 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./main";
-import { FakeHost, SESSION, useSession, type HostScript } from "./testHost";
+import {
+  FakeHost,
+  SESSION,
+  useSession,
+  type HostCall,
+  type HostScript,
+} from "./testHost";
 
 const summary = {
   source: "bodysense.body",
@@ -22,6 +28,16 @@ const summary = {
     assetsAvailable: false,
   },
 };
+
+const notFound = {
+  source: "bodysense.body/assessment",
+  asOf: "2026-12-07T00:00:00Z",
+  revision: 0,
+  status: "not_found",
+  data: null,
+};
+const onCall = (call: HostCall) =>
+  call.capability === "plugin.bodysense.body.summary" ? summary : notFound;
 
 const live: FakeHost[] = [];
 
@@ -52,7 +68,7 @@ describe("embed initialize handshake", () => {
   it("re-handshakes on retry and loads the workspace once the host accepts", async () => {
     let accept = false;
     const host = openHost({
-      onCall: () => summary,
+      onCall,
       answerInitialize: () => (accept ? "accept" : "reject"),
     });
     render(<App />);

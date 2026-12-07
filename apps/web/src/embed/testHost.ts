@@ -24,6 +24,8 @@ export interface HostScript {
    * the frozen error receipt and "ignore" models a host that never replies.
    */
   readonly answerInitialize?: () => "accept" | "reject" | "ignore";
+  /** Frozen hostContext result, including the host-owned selection. */
+  readonly hostContext?: () => unknown;
 }
 
 const InitializeReceipt = {
@@ -54,6 +56,7 @@ const InitializeReceipt = {
 export class FakeHost {
   readonly envelopes: Array<Record<string, unknown>> = [];
   readonly calls: HostCall[] = [];
+  readonly contextRequests: Array<Record<string, unknown>> = [];
   private originalParent: PropertyDescriptor | undefined;
 
   constructor(private readonly script: HostScript) {}
@@ -90,6 +93,14 @@ export class FakeHost {
         return;
       }
       this.reply(String(data.id), InitializeReceipt);
+      return;
+    }
+    if (data.method === "hostContext") {
+      this.contextRequests.push(data);
+      this.reply(
+        String(data.id),
+        this.script.hostContext?.() ?? { revision: 0, entities: [] },
+      );
       return;
     }
     if (data.method === "callTool") {
@@ -137,6 +148,11 @@ export class FakeHost {
         source: this as unknown as MessageEventSource,
       }),
     );
+  }
+
+  /** Push the frozen selectionChanged event to the plugin frame. */
+  pushSelection(selection: unknown) {
+    this.deliver({ event: "selectionChanged", selection });
   }
 }
 

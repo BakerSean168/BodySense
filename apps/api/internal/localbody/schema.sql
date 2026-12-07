@@ -49,3 +49,17 @@ CREATE TABLE IF NOT EXISTS assets (
  id TEXT PRIMARY KEY, relative_path TEXT NOT NULL UNIQUE, sha256 TEXT NOT NULL CHECK(length(sha256)=64),
  size INTEGER NOT NULL CHECK(size>=0), purpose TEXT NOT NULL
 );
+-- One successful host proposal receipt per plan revision and operation. Failed
+-- proposals are never recorded here, so a retry can propose again. The unique
+-- key is the outbox idempotency guard; there is no background reconciler.
+CREATE TABLE IF NOT EXISTS task_proposal_outbox (
+ id TEXT PRIMARY KEY,
+ plan_id TEXT NOT NULL CHECK(length(plan_id) BETWEEN 1 AND 128),
+ plan_revision INTEGER NOT NULL CHECK(plan_revision > 0),
+ operation TEXT NOT NULL CHECK(length(operation) BETWEEN 1 AND 128),
+ source_revision TEXT NOT NULL CHECK(length(source_revision) BETWEEN 1 AND 4000),
+ receipt TEXT NOT NULL CHECK(json_valid(receipt)),
+ status TEXT NOT NULL CHECK(status IN ('proposed')),
+ created_at TEXT NOT NULL,
+ UNIQUE(plan_id, plan_revision, operation)
+);

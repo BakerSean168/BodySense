@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { EmbedBridge } from "./bridge";
+import type { EmbedBridge, SelectionSnapshot } from "./bridge";
 import { Workspace } from "./main";
 
 const summary = {
@@ -17,22 +17,40 @@ const summary = {
     assetsAvailable: false,
   },
 };
+const notFound = {
+  source: "bodysense.body/assessment",
+  asOf: "2026-12-07T00:00:00Z",
+  revision: 0,
+  status: "not_found",
+  data: null,
+};
 
-function renderWorkspace(bridge: EmbedBridge) {
+function renderWorkspace(
+  bridge: EmbedBridge,
+  selection: SelectionSnapshot | null = null,
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <Workspace bridge={bridge} />
+      <Workspace bridge={bridge} selection={selection} />
     </QueryClientProvider>,
   );
+}
+
+function stubBridge(readBodySummary: ReturnType<typeof vi.fn>) {
+  return {
+    readBodySummary,
+    readTrainingPlan: vi.fn().mockResolvedValue(notFound),
+    readAssessment: vi.fn().mockResolvedValue(notFound),
+  } as unknown as EmbedBridge;
 }
 
 describe("Workspace summary read path", () => {
   it("loads the summary through the typed bridge method", async () => {
     const readBodySummary = vi.fn().mockResolvedValue(summary);
-    renderWorkspace({ readBodySummary } as unknown as EmbedBridge);
+    renderWorkspace(stubBridge(readBodySummary));
 
     expect(await screen.findByText("23")).toBeVisible();
     expect(readBodySummary).toHaveBeenCalledTimes(1);
@@ -51,7 +69,7 @@ describe("Workspace summary read path", () => {
       .fn()
       .mockRejectedValueOnce(new Error("boom"))
       .mockResolvedValueOnce(summary);
-    renderWorkspace({ readBodySummary } as unknown as EmbedBridge);
+    renderWorkspace(stubBridge(readBodySummary));
 
     expect(await screen.findByText("身体记录读取失败")).toBeVisible();
     screen.getByRole("button", { name: "重试" }).click();

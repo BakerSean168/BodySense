@@ -49,7 +49,9 @@
     "exports": [
       "plugin.bodysense.body.summary",
       "plugin.bodysense.body.assessment.get",
-      "plugin.bodysense.body.training_plan.get"
+      "plugin.bodysense.body.training_plan.get",
+      "plugin.bodysense.body.task_proposal.get",
+      "plugin.bodysense.body.task_proposal.record"
     ]
   },
   "context": {
