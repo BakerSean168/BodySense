@@ -10,6 +10,10 @@
   "tools": {
     "plugin.bodysense.body.summary": "bodysense_body_summary",
     "plugin.bodysense.body.assessment.get": "bodysense_assessment_get",
-    "plugin.bodysense.body.training_plan.get": "bodysense_training_plan_get"
+    "plugin.bodysense.body.training_plan.get": "bodysense_training_plan_get",
+    "plugin.bodysense.body.task_proposal.get": "bodysense_task_proposal_get",
+    "plugin.bodysense.body.task_proposal.record": "bodysense_task_proposal_record",
+    "plugin.bodysense.body.context_write.get": "bodysense_context_write_get",
+    "plugin.bodysense.body.context_write.record": "bodysense_context_write_record"
   }
 }

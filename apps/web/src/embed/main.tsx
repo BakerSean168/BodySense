@@ -9,7 +9,13 @@ import {
 } from "@tanstack/react-query";
 import { BodyOverview } from "../features/consultation/components/workbench/BodyOverview";
 import { Button } from "@/components/ui/Button";
-import { EmbedBridge, applyTheme, type HostContext } from "./bridge";
+import {
+  EmbedBridge,
+  applyTheme,
+  type HostContext,
+  type SelectionSnapshot,
+} from "./bridge";
+import { WriteClosurePanel } from "./WriteClosurePanel";
 import "../index.css";
 
 const BodyExplorer3D = lazy(
@@ -19,7 +25,13 @@ const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
 });
 
-export function Workspace({ bridge }: { bridge: EmbedBridge }) {
+export function Workspace({
+  bridge,
+  selection,
+}: {
+  bridge: EmbedBridge;
+  selection: SelectionSnapshot | null;
+}) {
   const [show3D, setShow3D] = useState(false);
   const [failed3D, setFailed3D] = useState(false);
   const query = useQuery({
@@ -104,6 +116,7 @@ export function Workspace({ bridge }: { bridge: EmbedBridge }) {
           )}
         </>
       )}
+      <WriteClosurePanel bridge={bridge} selection={selection} />
     </main>
   );
 }
@@ -142,6 +155,7 @@ function InitializeFailure({ onRetry }: { onRetry: () => void }) {
 
 export function App() {
   const [context, setContext] = useState<HostContext | null>(null);
+  const [selection, setSelection] = useState<SelectionSnapshot | null>(null);
   const [bridge, setBridge] = useState<EmbedBridge | null>(null);
   const [initializeState, setInitializeState] =
     useState<InitializeState>("pending");
@@ -149,12 +163,21 @@ export function App() {
     const connection = new EmbedBridge((c) => {
       if (c) applyTheme(c);
       setContext(c);
-    });
+    }, setSelection);
     setBridge(connection);
+    const readSelection = () => {
+      void connection.readHostContext().then(
+        (result) => setSelection(result.selection),
+        () => setSelection(null),
+      );
+    };
     // The frozen protocol has the plugin initiate initialize. A rejected
     // handshake surfaces as its own failure state below, with a retry.
     void connection.initialize().then(
-      () => setInitializeState("ok"),
+      () => {
+        setInitializeState("ok");
+        readSelection();
+      },
       () => setInitializeState("failed"),
     );
     return () => {
@@ -163,13 +186,22 @@ export function App() {
     };
   }, []);
   useEffect(() => {
-    if (!context) client.clear();
+    if (!context) {
+      client.clear();
+      setSelection(null);
+    }
   }, [context]);
   const retryInitialize = () => {
     if (!bridge) return;
     setInitializeState("pending");
     void bridge.initialize().then(
-      () => setInitializeState("ok"),
+      () => {
+        setInitializeState("ok");
+        void bridge.readHostContext().then(
+          (result) => setSelection(result.selection),
+          () => setSelection(null),
+        );
+      },
       () => setInitializeState("failed"),
     );
   };
@@ -182,7 +214,7 @@ export function App() {
   return (
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <Workspace bridge={bridge} />
+        <Workspace bridge={bridge} selection={selection} />
       </QueryClientProvider>
     </MemoryRouter>
   );

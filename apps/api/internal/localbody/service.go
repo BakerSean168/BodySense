@@ -4,12 +4,16 @@ package localbody
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/bodysense/api/internal/domain/trainingplan"
@@ -19,7 +23,13 @@ import (
 //go:embed schema.sql
 var schema string
 
-type Service struct{ db *sql.DB }
+type Service struct {
+	db *sql.DB
+	// assetsDir is the host-owned profile-private directory. The host mirrors
+	// the package assets/ subtree into it before every spawn; the kernel only
+	// reads it and never hands it to the UI.
+	assetsDir string
+}
 
 type Projection struct {
 	Source   string `json:"source"`
@@ -95,7 +105,7 @@ func Open(ctx context.Context, dataDir, assetsDir string) (*Service, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Service{db: db}, nil
+	return &Service{db: db, assetsDir: assetsDir}, nil
 }
 func (s *Service) Close() error                     { return s.db.Close() }
 func (s *Service) Health(ctx context.Context) error { return s.db.PingContext(ctx) }
@@ -125,10 +135,57 @@ func (s *Service) BodySummary(ctx context.Context) (Projection, error) {
 	}
 	return projection("bodysense.body", status, revision, map[string]any{
 		"factCount": facts, "measurementCount": measurements, "episodeCount": episodes, "restrictionCount": restrictions,
-		// TODO(宿主接口): private asset protocol and verified atlas descriptor. A
-		// database path or remote CDN URL must never be handed to the iframe.
-		"assetsAvailable": false,
+		// The iframe only ever learns whether the licensed atlas is fully
+		// staged; see assetsAvailable for the expected path and four checks.
+		"assetsAvailable": s.assetsAvailable(),
 	}), nil
+}
+
+// The host mirrors the package assets/ subtree into the profile-private assets
+// directory unchanged, so these package-relative paths are also the staged
+// paths.
+const (
+	atlasRelativePath        = "anatomy/z-anatomy-muscles-v1.glb"
+	atlasAttributionRelative = "anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt"
+	glbMagic                 = "glTF"
+)
+
+// assetsAvailable reports whether the licensed atlas is completely staged.
+// True requires all four, otherwise false:
+//  1. <assetsDir>/anatomy/z-anatomy-muscles-v1.glb exists;
+//  2. it is a regular, non-symlink file with size > 0;
+//  3. its first four bytes are the glTF magic;
+//  4. <assetsDir>/anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt exists as a
+//     regular, non-symlink, non-empty file (CC BY-SA attribution travels with
+//     the atlas; without it the asset is not fully staged).
+//
+// It runs on every BodySummary call and never caches: the host re-stages before
+// each spawn, so a cached true could outlive an uninstall or replacement. An
+// unreadable assets directory is false, never an error. Only the boolean leaves
+// this package; no path, size, hash or file content is projected.
+func (s *Service) assetsAvailable() bool {
+	glb := filepath.Join(s.assetsDir, filepath.FromSlash(atlasRelativePath))
+	if !regularNonEmptyFile(glb) {
+		return false
+	}
+	if !regularNonEmptyFile(filepath.Join(s.assetsDir, filepath.FromSlash(atlasAttributionRelative))) {
+		return false
+	}
+	f, err := os.Open(glb)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return false
+	}
+	return string(magic[:]) == glbMagic
+}
+
+func regularNonEmptyFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
 func (s *Service) Assessment(ctx context.Context, id string) (Projection, error) {
@@ -207,4 +264,270 @@ func (s *Service) PrepareContextSummary(ctx context.Context, kind, id, layer str
 		return ContextSummary{}, errors.New("document unavailable")
 	}
 	return ContextSummary{DatasetID: "bodysense.body", ObjectType: kind, ObjectID: d.ID, Revision: p.Revision, Status: p.Status, SourceRef: p.Source, ObservedAt: p.AsOf, Layer: layer, Summary: d.Summary}, nil
+}
+
+// TaskProposalKey identifies the single outbox receipt slot for one confirmed
+// plan revision and one operation. The SQLite unique key is the idempotency
+// guard; no background retry or reconciliation reads this table.
+type TaskProposalKey struct {
+	PlanID       string
+	PlanRevision int64
+	Operation    string
+}
+
+type TaskProposalReceipt struct {
+	ID             string `json:"id"`
+	PlanID         string `json:"planId"`
+	PlanRevision   int64  `json:"planRevision"`
+	Operation      string `json:"operation"`
+	SourceRevision string `json:"sourceRevision"`
+	Receipt        any    `json:"receipt"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"createdAt"`
+}
+
+var ErrPlanRevisionNotFound = errors.New("confirmed plan revision not found")
+
+func validProposalKey(key TaskProposalKey) bool {
+	return key.PlanID != "" && len(key.PlanID) <= 128 && key.PlanRevision > 0 &&
+		key.Operation != "" && len(key.Operation) <= 128
+}
+
+// TaskProposal reads the recorded receipt for one key. status "none" with nil
+// data means the plugin may propose; "proposed" means it must not propose again.
+func (s *Service) TaskProposal(ctx context.Context, key TaskProposalKey) (Projection, error) {
+	if !validProposalKey(key) {
+		return Projection{}, errors.New("invalid task proposal key")
+	}
+	receipt, found, err := s.taskProposalReceipt(ctx, key)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return projection("bodysense.body/task_proposal", "none", 0, nil), nil
+	}
+	return projection("bodysense.body/task_proposal", "proposed", key.PlanRevision, receipt), nil
+}
+
+// RecordTaskProposal stores the host receipt only after a successful proposal.
+// Replaying the same key returns the first receipt, so a duplicate confirmation
+// cannot create a second record.
+func (s *Service) RecordTaskProposal(ctx context.Context, key TaskProposalKey, sourceRevision string, receipt json.RawMessage) (Projection, error) {
+	if !validProposalKey(key) || strings.TrimSpace(sourceRevision) == "" || len(sourceRevision) > 4000 {
+		return Projection{}, errors.New("invalid task proposal receipt")
+	}
+	if len(receipt) == 0 || !json.Valid(receipt) {
+		return Projection{}, errors.New("invalid task proposal receipt payload")
+	}
+	var payload any
+	if err := json.Unmarshal(receipt, &payload); err != nil || payload == nil {
+		return Projection{}, errors.New("invalid task proposal receipt payload")
+	}
+	// A receipt must belong to the confirmed revision it was proposed from;
+	// an unknown, draft or newer revision fails closed.
+	var exists int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM training_plans WHERE id=? AND revision=? AND status='user_confirmed'`,
+		key.PlanID, key.PlanRevision).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Projection{}, ErrPlanRevisionNotFound
+		}
+		return Projection{}, err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO task_proposal_outbox
+		 (id,plan_id,plan_revision,operation,source_revision,receipt,status,created_at)
+		 VALUES (?,?,?,?,?,?,'proposed',?)
+		 ON CONFLICT(plan_id,plan_revision,operation) DO NOTHING`,
+		newReceiptID(), key.PlanID, key.PlanRevision, key.Operation, sourceRevision,
+		string(receipt), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return Projection{}, err
+	}
+	recorded, found, err := s.taskProposalReceipt(ctx, key)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return Projection{}, errors.New("task proposal receipt unavailable")
+	}
+	return projection("bodysense.body/task_proposal", "proposed", key.PlanRevision, recorded), nil
+}
+
+func (s *Service) taskProposalReceipt(ctx context.Context, key TaskProposalKey) (TaskProposalReceipt, bool, error) {
+	var receipt TaskProposalReceipt
+	var raw string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id,plan_id,plan_revision,operation,source_revision,receipt,status,created_at
+		 FROM task_proposal_outbox WHERE plan_id=? AND plan_revision=? AND operation=?`,
+		key.PlanID, key.PlanRevision, key.Operation).
+		Scan(&receipt.ID, &receipt.PlanID, &receipt.PlanRevision, &receipt.Operation,
+			&receipt.SourceRevision, &raw, &receipt.Status, &receipt.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return TaskProposalReceipt{}, false, nil
+	}
+	if err != nil {
+		return TaskProposalReceipt{}, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt.Receipt); err != nil {
+		return TaskProposalReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+
+func newReceiptID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "tp_" + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	return "tp_" + hex.EncodeToString(b[:])
+}
+
+// ContextWriteLookup asks for the latest successful context.write receipt of
+// one object. The returned domain revision tells the plugin whether the
+// currently displayed revision is already written, while an older receipt
+// supplies the host-minted revision needed for the next update write.
+type ContextWriteLookup struct {
+	ObjectType string
+	ObjectID   string
+	Operation  string
+}
+
+// ContextWriteKey identifies one receipt slot. DomainRevision is the kernel's
+// integer revision; the host content-hash revision is only ever HostRevision.
+// The SQLite unique key is the idempotency guard; no background retry or
+// reconciliation reads this table.
+type ContextWriteKey struct {
+	ObjectType     string
+	ObjectID       string
+	DomainRevision int64
+	Operation      string
+}
+
+type ContextWriteReceipt struct {
+	ID             string `json:"id"`
+	ObjectType     string `json:"objectType"`
+	ObjectID       string `json:"objectId"`
+	DomainRevision int64  `json:"domainRevision"`
+	Operation      string `json:"operation"`
+	SourceRef      string `json:"sourceRef"`
+	HostRevision   string `json:"hostRevision"`
+	Receipt        any    `json:"receipt"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"createdAt"`
+}
+
+var ErrConfirmedRevisionNotFound = errors.New("confirmed revision not found")
+
+func validContextObject(objectType string) bool {
+	return objectType == "assessment" || objectType == "training_plan"
+}
+
+func validContextWriteLookup(lookup ContextWriteLookup) bool {
+	return validContextObject(lookup.ObjectType) && lookup.ObjectID != "" && len(lookup.ObjectID) <= 128 &&
+		lookup.Operation != "" && len(lookup.Operation) <= 128
+}
+
+func validContextWriteKey(key ContextWriteKey) bool {
+	return validContextObject(key.ObjectType) && key.ObjectID != "" && len(key.ObjectID) <= 128 &&
+		key.DomainRevision > 0 && key.Operation != "" && len(key.Operation) <= 128
+}
+
+// ContextWrite returns the latest recorded receipt for one object. status
+// "none" with nil data means no context write exists yet.
+func (s *Service) ContextWrite(ctx context.Context, lookup ContextWriteLookup) (Projection, error) {
+	if !validContextWriteLookup(lookup) {
+		return Projection{}, errors.New("invalid context write lookup")
+	}
+	receipt, found, err := s.contextWriteReceipt(ctx, lookup)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return projection("bodysense.body/context_write", "none", 0, nil), nil
+	}
+	return projection("bodysense.body/context_write", "written", receipt.DomainRevision, receipt), nil
+}
+
+// RecordContextWrite stores the host receipt only after a successful write.
+// Replaying the same key returns the first receipt, so a duplicate confirmation
+// cannot create a second record.
+func (s *Service) RecordContextWrite(ctx context.Context, key ContextWriteKey, sourceRef, hostRevision string, receipt json.RawMessage) (Projection, error) {
+	if !validContextWriteKey(key) || strings.TrimSpace(sourceRef) == "" || len(sourceRef) > 4000 ||
+		strings.TrimSpace(hostRevision) == "" || len(hostRevision) > 256 {
+		return Projection{}, errors.New("invalid context write receipt")
+	}
+	if len(receipt) == 0 || !json.Valid(receipt) {
+		return Projection{}, errors.New("invalid context write receipt payload")
+	}
+	var payload any
+	if err := json.Unmarshal(receipt, &payload); err != nil || payload == nil {
+		return Projection{}, errors.New("invalid context write receipt payload")
+	}
+	// A receipt must belong to the confirmed revision it was written from; an
+	// unknown, draft or newer revision fails closed.
+	table := "assessments"
+	if key.ObjectType == "training_plan" {
+		table = "training_plans"
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM `+table+` WHERE id=? AND revision=? AND status='user_confirmed'`,
+		key.ObjectID, key.DomainRevision).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Projection{}, ErrConfirmedRevisionNotFound
+		}
+		return Projection{}, err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO context_write_outbox
+		 (id,object_type,object_id,domain_revision,operation,source_ref,host_revision,receipt,status,created_at)
+		 VALUES (?,?,?,?,?,?,?,?,'written',?)
+		 ON CONFLICT(object_type,object_id,domain_revision,operation) DO NOTHING`,
+		newContextReceiptID(), key.ObjectType, key.ObjectID, key.DomainRevision, key.Operation,
+		sourceRef, hostRevision, string(receipt), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return Projection{}, err
+	}
+	recorded, found, err := s.contextWriteReceipt(ctx, ContextWriteLookup{
+		ObjectType: key.ObjectType,
+		ObjectID:   key.ObjectID,
+		Operation:  key.Operation,
+	})
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return Projection{}, errors.New("context write receipt unavailable")
+	}
+	return projection("bodysense.body/context_write", "written", recorded.DomainRevision, recorded), nil
+}
+
+func (s *Service) contextWriteReceipt(ctx context.Context, lookup ContextWriteLookup) (ContextWriteReceipt, bool, error) {
+	var receipt ContextWriteReceipt
+	var raw string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id,object_type,object_id,domain_revision,operation,source_ref,host_revision,receipt,status,created_at
+		 FROM context_write_outbox WHERE object_type=? AND object_id=? AND operation=?
+		 ORDER BY domain_revision DESC, created_at DESC LIMIT 1`,
+		lookup.ObjectType, lookup.ObjectID, lookup.Operation).
+		Scan(&receipt.ID, &receipt.ObjectType, &receipt.ObjectID, &receipt.DomainRevision,
+			&receipt.Operation, &receipt.SourceRef, &receipt.HostRevision, &raw,
+			&receipt.Status, &receipt.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ContextWriteReceipt{}, false, nil
+	}
+	if err != nil {
+		return ContextWriteReceipt{}, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt.Receipt); err != nil {
+		return ContextWriteReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+
+func newContextReceiptID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "cw_" + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	return "cw_" + hex.EncodeToString(b[:])
 }
