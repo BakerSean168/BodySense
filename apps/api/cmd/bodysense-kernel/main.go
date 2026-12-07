@@ -15,6 +15,13 @@ import (
 
 var version = "0.1.0"
 
+// The host spawns the sidecar with no argv and passes profile paths through
+// the environment; explicit flags stay the higher-priority override.
+const (
+	dataDirEnv   = "MEMOFLOW_PLUGIN_DATA_DIR"
+	assetsDirEnv = "MEMOFLOW_PLUGIN_ASSETS_DIR"
+)
+
 type GetInput struct {
 	ID string `json:"id,omitempty" jsonschema:"Optional object ID; omitted selects latest confirmed document"`
 }
@@ -31,9 +38,13 @@ func run() error {
 	assets := flag.String("assets-dir", "", "Host-resolved absolute profile private assets directory")
 	health := flag.Bool("healthcheck", false, "Open database, check health, then exit")
 	flag.Parse()
+	dataDir, assetsDir, err := resolvePaths(*data, *assets, os.Getenv)
+	if err != nil {
+		return err
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	service, err := localbody.Open(ctx, *data, *assets)
+	service, err := localbody.Open(ctx, dataDir, assetsDir)
 	if err != nil {
 		return err
 	}
@@ -62,3 +73,19 @@ func run() error {
 	return server.Run(ctx, &mcp.StdioTransport{})
 }
 func boolPtr(v bool) *bool { return &v }
+
+// resolvePaths implements flags > environment > fail-closed. It never guesses
+// a directory: the host owns path resolution and one sidecar serves one profile.
+func resolvePaths(dataFlag, assetsFlag string, getenv func(string) string) (string, string, error) {
+	data, assets := dataFlag, assetsFlag
+	if data == "" {
+		data = getenv(dataDirEnv)
+	}
+	if assets == "" {
+		assets = getenv(assetsDirEnv)
+	}
+	if data == "" || assets == "" {
+		return "", "", fmt.Errorf("profile directories required: pass --data-dir/--assets-dir or set %s and %s", dataDirEnv, assetsDirEnv)
+	}
+	return data, assets, nil
+}
