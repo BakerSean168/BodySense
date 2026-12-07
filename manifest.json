@@ -10,13 +10,29 @@
     "memoflowPluginApi": ">=1.0.0 <2.0.0"
   },
   "platforms": ["desktop"],
+  "sidecar": {
+    "protocol": "mcp-stdio",
+    "binaries": {
+      "linux": "bin/linux-amd64/bodysense-kernel",
+      "darwin": "bin/darwin-arm64/bodysense-kernel",
+      "win32": "bin/windows-amd64/bodysense-kernel.exe"
+    },
+    "handshakeTimeoutMs": 10000,
+    "callTimeoutMs": 30000
+  },
   "activation": [
     "page:body",
     "tool:bodysense_body_summary",
     "tool:bodysense_assessment_get",
     "tool:bodysense_training_plan_get"
   ],
-  "artifacts": ["ui/index.html", "context/schema.json", "mcp/adapter.json"],
+  "artifacts": [
+    "ui/index.html",
+    "context/schema.json",
+    "mcp/adapter.json",
+    "assets/anatomy/z-anatomy-muscles-v1.glb",
+    "assets/anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt"
+  ],
   "ui": {
     "entry": "ui/index.html",
     "bridge": "memoflow/1"

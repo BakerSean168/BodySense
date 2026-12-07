@@ -32,6 +32,7 @@ export default {
         "deps",
         "main",
         "ops",
+        "plugin",
         "",
       ],
     ],
