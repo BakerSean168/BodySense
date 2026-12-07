@@ -78,6 +78,127 @@ func TestConfirmedReadBoundaryAndProfileIsolation(t *testing.T) {
 		t.Fatalf("reads changed rows: %d, %v", count, err)
 	}
 }
+func TestAssetsAvailableRequiresCompleteStagedAtlas(t *testing.T) {
+	ctx := context.Background()
+	// The staged paths mirror the package subtree, so verify against the real
+	// shipped atlas instead of a synthetic file.
+	source := filepath.Join("..", "..", "..", "web", "public", "anatomy")
+	const (
+		glbName  = "z-anatomy-muscles-v1.glb"
+		attrName = "z-anatomy-muscles-v1.ATTRIBUTION.txt"
+	)
+	readSource := func(t *testing.T, name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(source, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	stage := func(t *testing.T, assets string, names ...string) {
+		t.Helper()
+		dir := filepath.Join(assets, "anatomy")
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(dir, name), readSource(t, name), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	newService := func(t *testing.T) (*Service, string) {
+		t.Helper()
+		root := t.TempDir()
+		assets := filepath.Join(root, "assets")
+		s, err := Open(ctx, filepath.Join(root, "data"), assets)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s, assets
+	}
+	summaryFlag := func(t *testing.T, s *Service) bool {
+		t.Helper()
+		p, err := s.BodySummary(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, ok := p.Data.(map[string]any)
+		if !ok {
+			t.Fatalf("unexpected summary data %T", p.Data)
+		}
+		flag, ok := data["assetsAvailable"].(bool)
+		if !ok {
+			t.Fatalf("assetsAvailable is not a boolean: %#v", data["assetsAvailable"])
+		}
+		return flag
+	}
+
+	t.Run("empty assets directory", func(t *testing.T) {
+		s, _ := newService(t)
+		if summaryFlag(t, s) {
+			t.Fatal("empty assets directory reported available")
+		}
+	})
+	t.Run("complete atlas", func(t *testing.T) {
+		s, assets := newService(t)
+		stage(t, assets, glbName, attrName)
+		if !summaryFlag(t, s) {
+			t.Fatal("complete staged atlas reported unavailable")
+		}
+	})
+	t.Run("staged after open is visible without caching", func(t *testing.T) {
+		s, assets := newService(t)
+		if summaryFlag(t, s) {
+			t.Fatal("reported available before staging")
+		}
+		stage(t, assets, glbName, attrName)
+		if !summaryFlag(t, s) {
+			t.Fatal("assets staged after open were not picked up")
+		}
+	})
+	t.Run("missing glb", func(t *testing.T) {
+		s, assets := newService(t)
+		stage(t, assets, attrName)
+		if summaryFlag(t, s) {
+			t.Fatal("attribution without glb reported available")
+		}
+	})
+	t.Run("corrupt glb header", func(t *testing.T) {
+		s, assets := newService(t)
+		stage(t, assets, glbName, attrName)
+		glb := filepath.Join(assets, "anatomy", glbName)
+		if err := os.WriteFile(glb, []byte("nope"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if summaryFlag(t, s) {
+			t.Fatal("glb without the magic reported available")
+		}
+	})
+	t.Run("missing attribution", func(t *testing.T) {
+		s, assets := newService(t)
+		stage(t, assets, glbName)
+		if summaryFlag(t, s) {
+			t.Fatal("glb without attribution reported available")
+		}
+	})
+	t.Run("symlinked glb", func(t *testing.T) {
+		s, assets := newService(t)
+		stage(t, assets, attrName)
+		target := filepath.Join(t.TempDir(), glbName)
+		if err := os.WriteFile(target, readSource(t, glbName), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(assets, "anatomy", glbName)); err != nil {
+			t.Skip(err)
+		}
+		if summaryFlag(t, s) {
+			t.Fatal("symlinked glb reported available")
+		}
+	})
+}
+
 func TestRejectUntrustedDatabasePaths(t *testing.T) {
 	ctx := context.Background()
 	if s, err := Open(ctx, "relative", t.TempDir()); err == nil {

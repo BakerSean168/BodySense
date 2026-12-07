@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,13 @@ import (
 //go:embed schema.sql
 var schema string
 
-type Service struct{ db *sql.DB }
+type Service struct {
+	db *sql.DB
+	// assetsDir is the host-owned profile-private directory. The host mirrors
+	// the package assets/ subtree into it before every spawn; the kernel only
+	// reads it and never hands it to the UI.
+	assetsDir string
+}
 
 type Projection struct {
 	Source   string `json:"source"`
@@ -98,7 +105,7 @@ func Open(ctx context.Context, dataDir, assetsDir string) (*Service, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Service{db: db}, nil
+	return &Service{db: db, assetsDir: assetsDir}, nil
 }
 func (s *Service) Close() error                     { return s.db.Close() }
 func (s *Service) Health(ctx context.Context) error { return s.db.PingContext(ctx) }
@@ -128,10 +135,57 @@ func (s *Service) BodySummary(ctx context.Context) (Projection, error) {
 	}
 	return projection("bodysense.body", status, revision, map[string]any{
 		"factCount": facts, "measurementCount": measurements, "episodeCount": episodes, "restrictionCount": restrictions,
-		// TODO(宿主接口): private asset protocol and verified atlas descriptor. A
-		// database path or remote CDN URL must never be handed to the iframe.
-		"assetsAvailable": false,
+		// The iframe only ever learns whether the licensed atlas is fully
+		// staged; see assetsAvailable for the expected path and four checks.
+		"assetsAvailable": s.assetsAvailable(),
 	}), nil
+}
+
+// The host mirrors the package assets/ subtree into the profile-private assets
+// directory unchanged, so these package-relative paths are also the staged
+// paths.
+const (
+	atlasRelativePath        = "anatomy/z-anatomy-muscles-v1.glb"
+	atlasAttributionRelative = "anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt"
+	glbMagic                 = "glTF"
+)
+
+// assetsAvailable reports whether the licensed atlas is completely staged.
+// True requires all four, otherwise false:
+//  1. <assetsDir>/anatomy/z-anatomy-muscles-v1.glb exists;
+//  2. it is a regular, non-symlink file with size > 0;
+//  3. its first four bytes are the glTF magic;
+//  4. <assetsDir>/anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt exists as a
+//     regular, non-symlink, non-empty file (CC BY-SA attribution travels with
+//     the atlas; without it the asset is not fully staged).
+//
+// It runs on every BodySummary call and never caches: the host re-stages before
+// each spawn, so a cached true could outlive an uninstall or replacement. An
+// unreadable assets directory is false, never an error. Only the boolean leaves
+// this package; no path, size, hash or file content is projected.
+func (s *Service) assetsAvailable() bool {
+	glb := filepath.Join(s.assetsDir, filepath.FromSlash(atlasRelativePath))
+	if !regularNonEmptyFile(glb) {
+		return false
+	}
+	if !regularNonEmptyFile(filepath.Join(s.assetsDir, filepath.FromSlash(atlasAttributionRelative))) {
+		return false
+	}
+	f, err := os.Open(glb)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return false
+	}
+	return string(magic[:]) == glbMagic
+}
+
+func regularNonEmptyFile(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
 }
 
 func (s *Service) Assessment(ctx context.Context, id string) (Projection, error) {

@@ -135,7 +135,9 @@ const ContextDocument = z
   .strict();
 export type ContextDocument = z.infer<typeof ContextDocument>;
 // Mirrors the kernel Projection (apps/api/internal/localbody): counts are
-// bounded aggregates; assetsAvailable stays false until the asset slice.
+// bounded aggregates; assetsAvailable is the kernel's live check that the
+// licensed atlas and its attribution are fully staged in the profile-private
+// assets directory. Paths never cross this boundary.
 const BodySummaryProjection = z.object({
   source: z.string(),
   asOf: z.string(),
