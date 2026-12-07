@@ -10,6 +10,16 @@
     "memoflowPluginApi": ">=1.0.0 <2.0.0"
   },
   "platforms": ["desktop"],
+  "sidecar": {
+    "protocol": "mcp-stdio",
+    "binaries": {
+      "linux": "bin/linux-amd64/bodysense-kernel",
+      "darwin": "bin/darwin-arm64/bodysense-kernel",
+      "win32": "bin/windows-amd64/bodysense-kernel.exe"
+    },
+    "handshakeTimeoutMs": 10000,
+    "callTimeoutMs": 30000
+  },
   "activation": [
     "page:body",
     "tool:bodysense_body_summary",
