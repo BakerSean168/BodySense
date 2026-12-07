@@ -63,3 +63,20 @@ CREATE TABLE IF NOT EXISTS task_proposal_outbox (
  created_at TEXT NOT NULL,
  UNIQUE(plan_id, plan_revision, operation)
 );
+-- One successful host context.write receipt per confirmed object revision and
+-- operation. host_revision is the host-minted content hash, never the domain
+-- integer revision. The unique key is the plugin-side idempotency guard; no
+-- background reconciler reads this table.
+CREATE TABLE IF NOT EXISTS context_write_outbox (
+ id TEXT PRIMARY KEY,
+ object_type TEXT NOT NULL CHECK(object_type IN ('assessment','training_plan')),
+ object_id TEXT NOT NULL CHECK(length(object_id) BETWEEN 1 AND 128),
+ domain_revision INTEGER NOT NULL CHECK(domain_revision > 0),
+ operation TEXT NOT NULL CHECK(length(operation) BETWEEN 1 AND 128),
+ source_ref TEXT NOT NULL CHECK(length(source_ref) BETWEEN 1 AND 4000),
+ host_revision TEXT NOT NULL CHECK(length(host_revision) BETWEEN 1 AND 256),
+ receipt TEXT NOT NULL CHECK(json_valid(receipt)),
+ status TEXT NOT NULL CHECK(status IN ('written')),
+ created_at TEXT NOT NULL,
+ UNIQUE(object_type, object_id, domain_revision, operation)
+);

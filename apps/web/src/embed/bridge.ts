@@ -316,6 +316,50 @@ const TaskProposalProjection = z
   .strict();
 export type TaskProposalProjection = z.infer<typeof TaskProposalProjection>;
 
+// Kernel context write outbox. It parallels the task proposal outbox: the
+// kernel owns the per-object-revision idempotency guard, and hostRevision is
+// the host-minted content hash, never the domain integer revision.
+const ContextWriteKey = z
+  .object({
+    objectType: z.enum(["assessment", "training_plan"]),
+    objectId: z.string().min(1),
+    operation: z.string().min(1),
+  })
+  .strict();
+export type ContextWriteKey = z.infer<typeof ContextWriteKey>;
+const ContextWriteRecordInput = ContextWriteKey.extend({
+  domainRevision: z.number().int().positive(),
+  sourceRef: z.string().min(1),
+  hostRevision: z.string().min(1),
+  receipt: ContextDocument,
+}).strict();
+export type ContextWriteRecordInput = z.infer<typeof ContextWriteRecordInput>;
+const ContextWriteReceipt = z
+  .object({
+    id: z.string().min(1),
+    objectType: z.enum(["assessment", "training_plan"]),
+    objectId: z.string().min(1),
+    domainRevision: z.number().int().positive(),
+    operation: z.string().min(1),
+    sourceRef: z.string().min(1),
+    hostRevision: z.string().min(1),
+    receipt: ContextDocument,
+    status: z.literal("written"),
+    createdAt: z.string().min(1),
+  })
+  .strict();
+export type ContextWriteReceipt = z.infer<typeof ContextWriteReceipt>;
+const ContextWriteProjection = z
+  .object({
+    source: z.string(),
+    asOf: z.string(),
+    revision: z.number().int().nonnegative(),
+    status: z.enum(["none", "written"]),
+    data: ContextWriteReceipt.nullable(),
+  })
+  .strict();
+export type ContextWriteProjection = z.infer<typeof ContextWriteProjection>;
+
 // plugin-contracts/selection @ memoflow main: transport metadata only.
 const SelectionEntity = z
   .object({
@@ -700,6 +744,28 @@ export class EmbedBridge {
       "plugin.bodysense.body.task_proposal.record",
       parsed.data,
       TaskProposalProjection,
+    );
+  }
+  async getContextWrite(
+    input: ContextWriteKey,
+  ): Promise<ContextWriteProjection> {
+    const parsed = ContextWriteKey.safeParse(input);
+    if (!parsed.success) throw new BridgeError("invalid_input");
+    return this.readProjection(
+      "plugin.bodysense.body.context_write.get",
+      parsed.data,
+      ContextWriteProjection,
+    );
+  }
+  async recordContextWrite(
+    input: ContextWriteRecordInput,
+  ): Promise<ContextWriteProjection> {
+    const parsed = ContextWriteRecordInput.safeParse(input);
+    if (!parsed.success) throw new BridgeError("invalid_input");
+    return this.readProjection(
+      "plugin.bodysense.body.context_write.record",
+      parsed.data,
+      ContextWriteProjection,
     );
   }
   readBodySummary(): Promise<BodySummary> {

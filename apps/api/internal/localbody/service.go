@@ -327,3 +327,153 @@ func newReceiptID() string {
 	}
 	return "tp_" + hex.EncodeToString(b[:])
 }
+
+// ContextWriteLookup asks for the latest successful context.write receipt of
+// one object. The returned domain revision tells the plugin whether the
+// currently displayed revision is already written, while an older receipt
+// supplies the host-minted revision needed for the next update write.
+type ContextWriteLookup struct {
+	ObjectType string
+	ObjectID   string
+	Operation  string
+}
+
+// ContextWriteKey identifies one receipt slot. DomainRevision is the kernel's
+// integer revision; the host content-hash revision is only ever HostRevision.
+// The SQLite unique key is the idempotency guard; no background retry or
+// reconciliation reads this table.
+type ContextWriteKey struct {
+	ObjectType     string
+	ObjectID       string
+	DomainRevision int64
+	Operation      string
+}
+
+type ContextWriteReceipt struct {
+	ID             string `json:"id"`
+	ObjectType     string `json:"objectType"`
+	ObjectID       string `json:"objectId"`
+	DomainRevision int64  `json:"domainRevision"`
+	Operation      string `json:"operation"`
+	SourceRef      string `json:"sourceRef"`
+	HostRevision   string `json:"hostRevision"`
+	Receipt        any    `json:"receipt"`
+	Status         string `json:"status"`
+	CreatedAt      string `json:"createdAt"`
+}
+
+var ErrConfirmedRevisionNotFound = errors.New("confirmed revision not found")
+
+func validContextObject(objectType string) bool {
+	return objectType == "assessment" || objectType == "training_plan"
+}
+
+func validContextWriteLookup(lookup ContextWriteLookup) bool {
+	return validContextObject(lookup.ObjectType) && lookup.ObjectID != "" && len(lookup.ObjectID) <= 128 &&
+		lookup.Operation != "" && len(lookup.Operation) <= 128
+}
+
+func validContextWriteKey(key ContextWriteKey) bool {
+	return validContextObject(key.ObjectType) && key.ObjectID != "" && len(key.ObjectID) <= 128 &&
+		key.DomainRevision > 0 && key.Operation != "" && len(key.Operation) <= 128
+}
+
+// ContextWrite returns the latest recorded receipt for one object. status
+// "none" with nil data means no context write exists yet.
+func (s *Service) ContextWrite(ctx context.Context, lookup ContextWriteLookup) (Projection, error) {
+	if !validContextWriteLookup(lookup) {
+		return Projection{}, errors.New("invalid context write lookup")
+	}
+	receipt, found, err := s.contextWriteReceipt(ctx, lookup)
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return projection("bodysense.body/context_write", "none", 0, nil), nil
+	}
+	return projection("bodysense.body/context_write", "written", receipt.DomainRevision, receipt), nil
+}
+
+// RecordContextWrite stores the host receipt only after a successful write.
+// Replaying the same key returns the first receipt, so a duplicate confirmation
+// cannot create a second record.
+func (s *Service) RecordContextWrite(ctx context.Context, key ContextWriteKey, sourceRef, hostRevision string, receipt json.RawMessage) (Projection, error) {
+	if !validContextWriteKey(key) || strings.TrimSpace(sourceRef) == "" || len(sourceRef) > 4000 ||
+		strings.TrimSpace(hostRevision) == "" || len(hostRevision) > 256 {
+		return Projection{}, errors.New("invalid context write receipt")
+	}
+	if len(receipt) == 0 || !json.Valid(receipt) {
+		return Projection{}, errors.New("invalid context write receipt payload")
+	}
+	var payload any
+	if err := json.Unmarshal(receipt, &payload); err != nil || payload == nil {
+		return Projection{}, errors.New("invalid context write receipt payload")
+	}
+	// A receipt must belong to the confirmed revision it was written from; an
+	// unknown, draft or newer revision fails closed.
+	table := "assessments"
+	if key.ObjectType == "training_plan" {
+		table = "training_plans"
+	}
+	var exists int
+	if err := s.db.QueryRowContext(ctx,
+		`SELECT 1 FROM `+table+` WHERE id=? AND revision=? AND status='user_confirmed'`,
+		key.ObjectID, key.DomainRevision).Scan(&exists); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return Projection{}, ErrConfirmedRevisionNotFound
+		}
+		return Projection{}, err
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO context_write_outbox
+		 (id,object_type,object_id,domain_revision,operation,source_ref,host_revision,receipt,status,created_at)
+		 VALUES (?,?,?,?,?,?,?,?,'written',?)
+		 ON CONFLICT(object_type,object_id,domain_revision,operation) DO NOTHING`,
+		newContextReceiptID(), key.ObjectType, key.ObjectID, key.DomainRevision, key.Operation,
+		sourceRef, hostRevision, string(receipt), time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		return Projection{}, err
+	}
+	recorded, found, err := s.contextWriteReceipt(ctx, ContextWriteLookup{
+		ObjectType: key.ObjectType,
+		ObjectID:   key.ObjectID,
+		Operation:  key.Operation,
+	})
+	if err != nil {
+		return Projection{}, err
+	}
+	if !found {
+		return Projection{}, errors.New("context write receipt unavailable")
+	}
+	return projection("bodysense.body/context_write", "written", recorded.DomainRevision, recorded), nil
+}
+
+func (s *Service) contextWriteReceipt(ctx context.Context, lookup ContextWriteLookup) (ContextWriteReceipt, bool, error) {
+	var receipt ContextWriteReceipt
+	var raw string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id,object_type,object_id,domain_revision,operation,source_ref,host_revision,receipt,status,created_at
+		 FROM context_write_outbox WHERE object_type=? AND object_id=? AND operation=?
+		 ORDER BY domain_revision DESC, created_at DESC LIMIT 1`,
+		lookup.ObjectType, lookup.ObjectID, lookup.Operation).
+		Scan(&receipt.ID, &receipt.ObjectType, &receipt.ObjectID, &receipt.DomainRevision,
+			&receipt.Operation, &receipt.SourceRef, &receipt.HostRevision, &raw,
+			&receipt.Status, &receipt.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ContextWriteReceipt{}, false, nil
+	}
+	if err != nil {
+		return ContextWriteReceipt{}, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &receipt.Receipt); err != nil {
+		return ContextWriteReceipt{}, false, err
+	}
+	return receipt, true, nil
+}
+
+func newContextReceiptID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "cw_" + time.Now().UTC().Format("20060102150405.000000000")
+	}
+	return "cw_" + hex.EncodeToString(b[:])
+}

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
+import { BridgeError } from "./bridge";
 import type {
   BodyDocument,
+  ContextWriteProjection,
+  ContextWriteReceipt,
   EmbedBridge,
   RelationDTO,
   TaskProposalProjection,
@@ -8,7 +11,9 @@ import type {
 } from "./bridge";
 import {
   WriteClosureError,
+  buildAssessmentContextWrite,
   buildTaskProposal,
+  confirmAssessmentContext,
   confirmTrainingPlan,
   linkAssessmentToGoal,
   planScheduleView,
@@ -93,12 +98,68 @@ const none: TaskProposalProjection = {
   data: null,
 };
 
+const hostRevision = "b".repeat(64);
+const confirmedAssessment: BodyDocument = {
+  source: "bodysense.body/assessment/a2",
+  asOf: "2026-12-01T00:00:00Z",
+  revision: 12,
+  status: "user_confirmed",
+  data: { id: "a2", summary: "latest", payload: {} },
+};
+const hostDocument = {
+  datasetId: "bodysense.body" as const,
+  objectType: "assessment" as const,
+  objectId: "a2",
+  layer: "daily" as const,
+  status: "user_confirmed" as const,
+  sourceRef: "assessment:a2",
+  observedAt: confirmedAssessment.asOf,
+  revision: hostRevision,
+  content: "latest",
+};
+function writtenReceipt(domainRevision: number): ContextWriteReceipt {
+  return {
+    id: "cw_abc",
+    objectType: "assessment",
+    objectId: "a2",
+    domainRevision,
+    operation: "context.write",
+    sourceRef: "assessment:a2",
+    hostRevision,
+    receipt: hostDocument,
+    status: "written",
+    createdAt: "2026-12-07T00:00:00Z",
+  };
+}
+function contextProjection(
+  domainRevision: number | null,
+): ContextWriteProjection {
+  return domainRevision === null
+    ? {
+        source: "bodysense.body/context_write",
+        asOf: "2026-12-07T00:00:00Z",
+        revision: 0,
+        status: "none",
+        data: null,
+      }
+    : {
+        source: "bodysense.body/context_write",
+        asOf: "2026-12-07T00:00:00Z",
+        revision: domainRevision,
+        status: "written",
+        data: writtenReceipt(domainRevision),
+      };
+}
+
 type StubBridge = {
   readAssessment: ReturnType<typeof vi.fn>;
   getTaskProposal: ReturnType<typeof vi.fn>;
   proposeTask: ReturnType<typeof vi.fn>;
   recordTaskProposal: ReturnType<typeof vi.fn>;
   linkGoalToAssessment: ReturnType<typeof vi.fn>;
+  getContextWrite: ReturnType<typeof vi.fn>;
+  writeOwnContext: ReturnType<typeof vi.fn>;
+  recordContextWrite: ReturnType<typeof vi.fn>;
 };
 
 function bridge(overrides: Partial<StubBridge> = {}): EmbedBridge & StubBridge {
@@ -108,6 +169,13 @@ function bridge(overrides: Partial<StubBridge> = {}): EmbedBridge & StubBridge {
     proposeTask: vi.fn().mockImplementation(async (input: unknown) => input),
     recordTaskProposal: vi.fn().mockResolvedValue(proposed),
     linkGoalToAssessment: vi.fn().mockResolvedValue(relation),
+    getContextWrite: vi.fn().mockResolvedValue(contextProjection(null)),
+    writeOwnContext: vi.fn().mockResolvedValue(hostDocument),
+    recordContextWrite: vi
+      .fn()
+      .mockImplementation(async (input: { domainRevision: number }) =>
+        contextProjection(input.domainRevision),
+      ),
   };
   return { ...base, ...overrides } as unknown as EmbedBridge & StubBridge;
 }
@@ -266,5 +334,148 @@ describe("explicit plan confirmation", () => {
     await expect(linkAssessmentToGoal(b, null, "a2")).rejects.toMatchObject({
       code: "goal_not_selected",
     });
+  });
+});
+
+describe("explicit assessment context write", () => {
+  it("maps the confirmed projection to a daily context write with a null first revision", () => {
+    expect(buildAssessmentContextWrite(confirmedAssessment, null)).toEqual({
+      datasetId: "bodysense.body",
+      objectType: "assessment",
+      objectId: "a2",
+      revision: null,
+      status: "user_confirmed",
+      sourceRef: "assessment:a2",
+      observedAt: "2026-12-01T00:00:00Z",
+      layer: "daily",
+      summary: "latest",
+    });
+    expect(
+      buildAssessmentContextWrite(confirmedAssessment, hostRevision),
+    ).toMatchObject({
+      revision: hostRevision,
+    });
+  });
+
+  it("writes once, records the host receipt, and returns the written state", async () => {
+    const b = bridge();
+    const result = await confirmAssessmentContext(b, confirmedAssessment);
+    expect(result).toMatchObject({
+      kind: "written",
+      wrote: true,
+      receipt: { hostRevision, domainRevision: 12 },
+    });
+    expect(b.getContextWrite).toHaveBeenCalledWith({
+      objectType: "assessment",
+      objectId: "a2",
+      operation: "context.write",
+    });
+    expect(b.writeOwnContext).toHaveBeenCalledWith({
+      datasetId: "bodysense.body",
+      objectType: "assessment",
+      objectId: "a2",
+      revision: null,
+      status: "user_confirmed",
+      sourceRef: "assessment:a2",
+      observedAt: "2026-12-01T00:00:00Z",
+      layer: "daily",
+      summary: "latest",
+    });
+    expect(b.recordContextWrite).toHaveBeenCalledWith({
+      objectType: "assessment",
+      objectId: "a2",
+      domainRevision: 12,
+      operation: "context.write",
+      sourceRef: "assessment:a2",
+      hostRevision,
+      receipt: hostDocument,
+    });
+  });
+
+  it("does not call the host when the displayed revision is already written", async () => {
+    const b = bridge({
+      getContextWrite: vi.fn().mockResolvedValue(contextProjection(12)),
+    });
+    const result = await confirmAssessmentContext(b, confirmedAssessment);
+    expect(result).toMatchObject({
+      kind: "written",
+      wrote: false,
+      receipt: { domainRevision: 12 },
+    });
+    expect(b.writeOwnContext).not.toHaveBeenCalled();
+    expect(b.recordContextWrite).not.toHaveBeenCalled();
+  });
+
+  it("sends the host revision back when the domain revision advances", async () => {
+    const b = bridge({
+      getContextWrite: vi.fn().mockResolvedValue(contextProjection(11)),
+    });
+    const advanced: BodyDocument = {
+      ...confirmedAssessment,
+      revision: 13,
+      data: { ...confirmedAssessment.data!, summary: "new summary" },
+    };
+    const result = await confirmAssessmentContext(b, advanced);
+    expect(result).toMatchObject({ kind: "written", wrote: true });
+    expect(b.writeOwnContext).toHaveBeenCalledWith(
+      expect.objectContaining({
+        revision: hostRevision,
+        summary: "new summary",
+      }),
+    );
+    expect(b.recordContextWrite).toHaveBeenCalledWith(
+      expect.objectContaining({ domainRevision: 13 }),
+    );
+  });
+
+  it("surfaces CONFLICT and records no receipt", async () => {
+    const b = bridge({
+      getContextWrite: vi.fn().mockResolvedValue(contextProjection(11)),
+      writeOwnContext: vi.fn().mockRejectedValue(
+        new BridgeError("tool_call_failed", {
+          code: "BRIDGE_TARGET_REJECTED",
+          message: "Host rejected the capability call",
+          details: "CONFLICT",
+        }),
+      ),
+    });
+    await expect(
+      confirmAssessmentContext(b, confirmedAssessment),
+    ).rejects.toMatchObject({ code: "context_write_conflict" });
+    expect(b.recordContextWrite).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without a confirmed assessment or with an oversized summary", async () => {
+    const b = bridge();
+    await expect(
+      confirmAssessmentContext(b, { ...confirmedAssessment, data: null }),
+    ).rejects.toMatchObject({ code: "assessment_not_found" });
+    await expect(
+      confirmAssessmentContext(b, {
+        ...confirmedAssessment,
+        status: "draft",
+      }),
+    ).rejects.toMatchObject({ code: "assessment_not_found" });
+    expect(b.getContextWrite).not.toHaveBeenCalled();
+    expect(b.writeOwnContext).not.toHaveBeenCalled();
+
+    const oversized: BodyDocument = {
+      ...confirmedAssessment,
+      data: { ...confirmedAssessment.data!, summary: "x".repeat(8001) },
+    };
+    await expect(confirmAssessmentContext(b, oversized)).rejects.toMatchObject({
+      code: "assessment_summary_invalid",
+    });
+    expect(b.writeOwnContext).not.toHaveBeenCalled();
+  });
+
+  it("refuses to write when a newer receipt exists than the projection", async () => {
+    const b = bridge({
+      getContextWrite: vi.fn().mockResolvedValue(contextProjection(13)),
+    });
+    await expect(
+      confirmAssessmentContext(b, confirmedAssessment),
+    ).rejects.toMatchObject({ code: "context_revision_ahead" });
+    expect(b.writeOwnContext).not.toHaveBeenCalled();
   });
 });

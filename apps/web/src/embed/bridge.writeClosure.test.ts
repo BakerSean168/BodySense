@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { BridgeError, EmbedBridge } from "./bridge";
-import type { AssessmentRelationInput, TaskPlanProposalInput } from "./bridge";
+import type {
+  AssessmentRelationInput,
+  ContextDocument,
+  TaskPlanProposalInput,
+} from "./bridge";
 import { FakeHost, HostFailure, connect, type HostCall } from "./testHost";
 
 const live: Array<{ bridge: EmbedBridge; host: FakeHost }> = [];
@@ -173,6 +177,117 @@ describe("write-closure bridge methods", () => {
       "plugin.bodysense.body.task_proposal.get",
       "plugin.bodysense.body.task_proposal.record",
     ]);
+  });
+
+  it("writes a context document through the frozen write:own capability", async () => {
+    const hostRevision = "c".repeat(64);
+    const document: ContextDocument = {
+      datasetId: "bodysense.body",
+      objectType: "assessment",
+      objectId: "a2",
+      layer: "daily",
+      status: "user_confirmed",
+      sourceRef: "assessment:a2",
+      observedAt: "2026-12-01T00:00:00Z",
+      revision: hostRevision,
+      content: "latest",
+    };
+    const input = {
+      datasetId: "bodysense.body" as const,
+      objectType: "assessment" as const,
+      objectId: "a2",
+      revision: null,
+      status: "user_confirmed" as const,
+      sourceRef: "assessment:a2",
+      observedAt: "2026-12-01T00:00:00Z",
+      layer: "daily" as const,
+      summary: "latest",
+    };
+    const { bridge, host } = open(() => document);
+    await connect(bridge, host);
+
+    await expect(bridge.writeOwnContext(input)).resolves.toEqual(document);
+    expect(host.calls).toEqual([
+      { capability: "memoflow.context.write:own", input },
+    ]);
+  });
+
+  it("reads and records the context write outbox receipt", async () => {
+    const hostRevision = "c".repeat(64);
+    const document: ContextDocument = {
+      datasetId: "bodysense.body",
+      objectType: "assessment",
+      objectId: "a2",
+      layer: "daily",
+      status: "user_confirmed",
+      sourceRef: "assessment:a2",
+      observedAt: "2026-12-01T00:00:00Z",
+      revision: hostRevision,
+      content: "latest",
+    };
+    const contextProjection = {
+      source: "bodysense.body/context_write",
+      asOf: "2026-12-07T00:00:00Z",
+      revision: 12,
+      status: "written",
+      data: {
+        id: "cw_abc",
+        objectType: "assessment",
+        objectId: "a2",
+        domainRevision: 12,
+        operation: "context.write",
+        sourceRef: "assessment:a2",
+        hostRevision,
+        receipt: document,
+        status: "written",
+        createdAt: "2026-12-07T00:00:00Z",
+      },
+    };
+    const { bridge, host } = open(() => contextProjection);
+    await connect(bridge, host);
+
+    const key = {
+      objectType: "assessment" as const,
+      objectId: "a2",
+      operation: "context.write",
+    };
+    await expect(bridge.getContextWrite(key)).resolves.toEqual(
+      contextProjection,
+    );
+    await expect(
+      bridge.recordContextWrite({
+        ...key,
+        domainRevision: 12,
+        sourceRef: "assessment:a2",
+        hostRevision,
+        receipt: document,
+      }),
+    ).resolves.toEqual(contextProjection);
+    expect(host.calls.map((call) => call.capability)).toEqual([
+      "plugin.bodysense.body.context_write.get",
+      "plugin.bodysense.body.context_write.record",
+    ]);
+  });
+
+  it("rejects malformed context write keys and receipts without calling the host", async () => {
+    const { bridge, host } = open(() => ({}));
+    await connect(bridge, host);
+
+    await expect(
+      bridge.getContextWrite({ objectType: "metric" } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(
+      bridge.recordContextWrite({
+        objectType: "assessment",
+        objectId: "a2",
+        domainRevision: 0,
+        operation: "context.write",
+        sourceRef: "assessment:a2",
+        hostRevision: "abc",
+        receipt: {},
+      } as never),
+    ).rejects.toMatchObject({ code: "invalid_input" });
+    expect(host.calls).toEqual([]);
   });
 
   it("reads the host selection and tracks selectionChanged pushes", async () => {

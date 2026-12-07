@@ -41,6 +41,21 @@ type RecordProposalInput struct {
 	Receipt        any    `json:"receipt" jsonschema:"Host proposal receipt returned by the capability call"`
 }
 
+type ContextWriteLookupInput struct {
+	ObjectType string `json:"objectType" jsonschema:"Own confirmed object type, assessment or training_plan"`
+	ObjectID   string `json:"objectId" jsonschema:"Confirmed object id"`
+	Operation  string `json:"operation" jsonschema:"Context write operation, e.g. context.write"`
+}
+type RecordContextWriteInput struct {
+	ObjectType     string `json:"objectType" jsonschema:"Own confirmed object type, assessment or training_plan"`
+	ObjectID       string `json:"objectId" jsonschema:"Confirmed object id"`
+	DomainRevision int64  `json:"domainRevision" jsonschema:"Kernel integer revision of the confirmed object"`
+	Operation      string `json:"operation" jsonschema:"Context write operation, e.g. context.write"`
+	SourceRef      string `json:"sourceRef" jsonschema:"Projection source reference the write was built from"`
+	HostRevision   string `json:"hostRevision" jsonschema:"Host-minted content revision returned by the capability call"`
+	Receipt        any    `json:"receipt" jsonschema:"Host context document returned by the capability call"`
+}
+
 func proposalKey(planID string, revision int64, operation string) localbody.TaskProposalKey {
 	return localbody.TaskProposalKey{PlanID: planID, PlanRevision: revision, Operation: operation}
 }
@@ -100,6 +115,26 @@ func run() error {
 			return nil, localbody.Projection{}, err
 		}
 		p, e := service.RecordTaskProposal(ctx, proposalKey(in.PlanID, in.PlanRevision, in.Operation), in.SourceRevision, receipt)
+		return nil, p, e
+	})
+	// The context write outbox is the plugin-side idempotency guard for host
+	// context writes. Like the task outbox it is not a queue: nothing polls or
+	// retries it, and the only trigger is an explicit user confirmation.
+	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_context_write_get", Description: "Read the latest recorded context.write receipt for one object", Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in ContextWriteLookupInput) (*mcp.CallToolResult, localbody.Projection, error) {
+		p, e := service.ContextWrite(ctx, localbody.ContextWriteLookup{
+			ObjectType: in.ObjectType, ObjectID: in.ObjectID, Operation: in.Operation,
+		})
+		return nil, p, e
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_context_write_record", Description: "Record one successful host context.write receipt; idempotent per object revision", Annotations: receiptAnnotations}, func(ctx context.Context, _ *mcp.CallToolRequest, in RecordContextWriteInput) (*mcp.CallToolResult, localbody.Projection, error) {
+		receipt, err := json.Marshal(in.Receipt)
+		if err != nil {
+			return nil, localbody.Projection{}, err
+		}
+		p, e := service.RecordContextWrite(ctx, localbody.ContextWriteKey{
+			ObjectType: in.ObjectType, ObjectID: in.ObjectID,
+			DomainRevision: in.DomainRevision, Operation: in.Operation,
+		}, in.SourceRef, in.HostRevision, receipt)
 		return nil, p, e
 	})
 	// SDK handles initialize/ping, schema validation, MCP errors and EOF cleanup.

@@ -9,13 +9,16 @@ import type {
   TaskProposalReceipt,
 } from "./bridge";
 import {
+  CONTEXT_WRITE_OPERATION,
   PROPOSED_TASK_IMPORTANCE,
   WriteClosureError,
+  confirmAssessmentContext,
   confirmTrainingPlan,
   linkAssessmentToGoal,
   planScheduleView,
   selectedGoalId,
 } from "./writeClosure";
+import type { ContextWriteReceipt } from "./bridge";
 
 type PlanAction =
   | { status: "idle" }
@@ -28,6 +31,12 @@ type AssessmentAction =
   | { status: "idle" }
   | { status: "pending" }
   | { status: "linked"; relation: RelationDTO }
+  | { status: "error"; message: string };
+
+type ContextAction =
+  | { status: "idle" }
+  | { status: "pending" }
+  | { status: "written"; receipt: ContextWriteReceipt }
   | { status: "error"; message: string };
 
 function describeError(error: unknown): string {
@@ -43,10 +52,18 @@ function describeError(error: unknown): string {
         return "训练计划缺少标题，无法生成任务提案。";
       case "assessment_not_found":
         return "没有可关联的已确认评估。";
+      case "assessment_summary_invalid":
+        return "评估摘要为空或超出上下文写入上限（8000 字），未写入。";
       case "goal_not_selected":
         return "未选择目标：请先在 MemoFlow 中选择一个目标。";
       case "receipt_unavailable":
         return "提案回执不可用，请重试。";
+      case "context_write_conflict":
+        return "上下文版本已过期、请重新读取后确认。";
+      case "context_revision_ahead":
+        return "已有的上下文写入比当前评估更新，请重新读取后再确认。";
+      case "context_receipt_unavailable":
+        return "上下文写入回执不可用，请重试。";
     }
   }
   if (error instanceof BridgeError)
@@ -75,8 +92,38 @@ export function WriteClosurePanel({
   const [assessmentAction, setAssessmentAction] = useState<AssessmentAction>({
     status: "idle",
   });
+  const [contextAction, setContextAction] = useState<ContextAction>({
+    status: "idle",
+  });
   const goalId = selectedGoalId(selection);
   const schedule = plan.data ? planScheduleView(plan.data) : null;
+  const assessmentId = assessment.data?.data?.id;
+  const contextReceipt = useQuery({
+    queryKey: [
+      "bodysense",
+      "write",
+      "context",
+      assessmentId,
+      assessment.data?.revision,
+    ],
+    enabled: Boolean(assessmentId),
+    queryFn: () =>
+      bridge.getContextWrite({
+        objectType: "assessment",
+        objectId: assessmentId as string,
+        operation: CONTEXT_WRITE_OPERATION,
+      }),
+  });
+  const recordedReceipt =
+    contextReceipt.data?.status === "written" &&
+    contextReceipt.data.data &&
+    contextReceipt.data.data.domainRevision === assessment.data?.revision
+      ? contextReceipt.data.data
+      : null;
+  const writtenReceipt =
+    contextAction.status === "written"
+      ? contextAction.receipt
+      : recordedReceipt;
 
   const canConfirm =
     plan.data !== undefined &&
@@ -114,6 +161,18 @@ export function WriteClosurePanel({
       setAssessmentAction({ status: "linked", relation });
     } catch (error) {
       setAssessmentAction({ status: "error", message: describeError(error) });
+    }
+  };
+
+  const confirmContext = async () => {
+    if (!assessment.data) return;
+    setContextAction({ status: "pending" });
+    try {
+      const result = await confirmAssessmentContext(bridge, assessment.data);
+      setContextAction({ status: "written", receipt: result.receipt });
+      void contextReceipt.refetch();
+    } catch (error) {
+      setContextAction({ status: "error", message: describeError(error) });
     }
   };
 
@@ -197,12 +256,13 @@ export function WriteClosurePanel({
         {assessment.isPending && <p role="status">正在读取评估…</p>}
         {assessment.isError && <p role="alert">评估读取失败。</p>}
         {assessment.data && assessment.data.status === "not_found" && (
-          <p>暂无已确认的评估。</p>
+          <p>暂无已确认的评估，无法写入上下文。</p>
         )}
         {assessment.data?.data && (
           <>
             <p>{assessment.data.data.summary}</p>
             <p>修订 {assessment.data.revision}</p>
+            <p>观察时间 {assessment.data.asOf}</p>
             {!goalId && (
               <p role="status">
                 未选择目标，关联按钮已禁用。请先在 MemoFlow 中选择一个目标。
@@ -230,6 +290,35 @@ export function WriteClosurePanel({
                 已关联到当前目标（关系 {assessmentAction.relation.id}）。
               </p>
             )}
+            <div className="space-y-2 border-t pt-4">
+              <p>
+                确认后，本次评估摘要会原样写入 daily 上下文（保留约 90 天）。
+              </p>
+              <Button
+                type="button"
+                disabled={
+                  !assessment.data.data ||
+                  contextAction.status === "pending" ||
+                  writtenReceipt !== null
+                }
+                onClick={() => void confirmContext()}
+              >
+                确认并写入上下文
+              </Button>
+              {contextAction.status === "pending" && (
+                <p role="status">正在写入上下文…</p>
+              )}
+              {contextAction.status === "error" && (
+                <p role="alert">{contextAction.message}</p>
+              )}
+              {writtenReceipt && (
+                <p role="status">
+                  已写入上下文（宿主版本 {writtenReceipt.hostRevision} · 来源{" "}
+                  {writtenReceipt.sourceRef} · 层 {writtenReceipt.receipt.layer}
+                  ）。
+                </p>
+              )}
+            </div>
           </>
         )}
       </article>
