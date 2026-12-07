@@ -1,14 +1,14 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import path, { dirname, resolve } from "node:path";
+import path, { dirname, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EmbedBridge } from "./bridge";
 import { FakeHost, HostFailure, connect, type HostCall } from "./testHost";
 
 const BIN = process.env.BODYSENSE_KERNEL_BIN;
-const SCHEMA = resolve(
+const SCHEMA = resolvePath(
   dirname(fileURLToPath(import.meta.url)),
   "../../../api/internal/localbody/schema.sql",
 );
