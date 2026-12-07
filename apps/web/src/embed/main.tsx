@@ -6,7 +6,6 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
-import { z } from "zod";
 import { BodyOverview } from "../features/consultation/components/workbench/BodyOverview";
 import { EmbedBridge, applyTheme, type HostContext } from "./bridge";
 import "../index.css";
@@ -14,32 +13,16 @@ import "../index.css";
 const BodyExplorer3D = lazy(
   () => import("../features/body-explorer/components/BodyExplorer3D"),
 );
-const Summary = z.object({
-  source: z.string(),
-  asOf: z.string(),
-  revision: z.number().int().nonnegative(),
-  status: z.string(),
-  data: z.object({
-    factCount: z.number().int().nonnegative(),
-    measurementCount: z.number().int().nonnegative(),
-    episodeCount: z.number().int().nonnegative(),
-    restrictionCount: z.number().int().nonnegative(),
-    assetsAvailable: z.boolean(),
-  }),
-});
 const client = new QueryClient({
   defaultOptions: { queries: { retry: false, staleTime: 30000 } },
 });
 
-function Workspace({ bridge }: { bridge: EmbedBridge }) {
+export function Workspace({ bridge }: { bridge: EmbedBridge }) {
   const [show3D, setShow3D] = useState(false);
   const [failed3D, setFailed3D] = useState(false);
   const query = useQuery({
     queryKey: ["bodysense", "summary"],
-    queryFn: async () => {
-      const raw = await bridge.callTool("bodysense_body_summary");
-      return Summary.parse(raw);
-    },
+    queryFn: () => bridge.readBodySummary(),
   });
   return (
     <main className="mx-auto max-w-4xl p-6">
@@ -154,4 +137,5 @@ function App() {
     </MemoryRouter>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const root = document.getElementById("root");
+if (root) createRoot(root).render(<App />);

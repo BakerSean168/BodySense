@@ -134,6 +134,41 @@ const ContextDocument = z
   })
   .strict();
 export type ContextDocument = z.infer<typeof ContextDocument>;
+// Mirrors the kernel Projection (apps/api/internal/localbody): counts are
+// bounded aggregates; assetsAvailable stays false until the asset slice.
+const BodySummaryProjection = z.object({
+  source: z.string(),
+  asOf: z.string(),
+  revision: z.number().int().nonnegative(),
+  status: z.string(),
+  data: z.object({
+    factCount: z.number().int().nonnegative(),
+    measurementCount: z.number().int().nonnegative(),
+    episodeCount: z.number().int().nonnegative(),
+    restrictionCount: z.number().int().nonnegative(),
+    assetsAvailable: z.boolean(),
+  }),
+});
+export type BodySummary = z.infer<typeof BodySummaryProjection>;
+// data is null with revision 0 when the kernel answers not_found; planStatus is
+// absent for assessments and present for training plans.
+const BodyDocumentProjection = z.object({
+  source: z.string(),
+  asOf: z.string(),
+  revision: z.number().int().nonnegative(),
+  status: z.string(),
+  data: z
+    .object({
+      id: z.string().min(1),
+      summary: z.string(),
+      payload: z.unknown(),
+      planStatus: z.string().optional(),
+    })
+    .strict()
+    .nullable(),
+});
+export type BodyDocument = z.infer<typeof BodyDocumentProjection>;
+const DocumentIdInput = z.object({ id: z.string().min(1) }).strict();
 
 // Stable codes cross the UI boundary; host error text never does.
 export type BridgeErrorCode =
@@ -159,25 +194,17 @@ export class BridgeError extends Error {
     this.name = "BridgeError";
   }
 }
-export const readTools = [
-  "bodysense_body_summary",
-  "bodysense_assessment_get",
-  "bodysense_training_plan_get",
-] as const;
 
 type PendingEntry = {
   resolve: (v: unknown) => void;
   reject: (e: Error) => void;
   timer: ReturnType<typeof setTimeout>;
-} & (
-  | { method: "initialize"; session: string }
-  | { method: "callTool" }
-  | { method: "legacyCallTool" }
-);
+} & ({ method: "initialize"; session: string } | { method: "callTool" });
 
 export class EmbedBridge {
-  // Legacy old-envelope field: initialize no longer assigns it; only callTool's
-  // old send body still references it and leaves with its migration slice.
+  // Receive-only field for the retained legacy envelope. Frozen initialize never
+  // assigns it, so inbound `memoflow/1` hostContext/toolResult messages stay
+  // inert while their reception path remains for the host envelope.
   private nonce: string | null = null;
   private disposed = false;
   private initialized = false;
@@ -252,7 +279,7 @@ export class EmbedBridge {
       .safeParse(event.data);
     if (responseId.success) {
       const entry = this.pending.get(responseId.data.id);
-      if (entry && entry.method !== "legacyCallTool") {
+      if (entry) {
         this.pending.delete(responseId.data.id);
         clearTimeout(entry.timer);
         entry.reject(
@@ -296,7 +323,7 @@ export class EmbedBridge {
   };
   private consumeResponse(m: UiResponse) {
     const entry = this.pending.get(m.id);
-    if (!entry || entry.method === "legacyCallTool") return;
+    if (!entry) return;
     this.pending.delete(m.id);
     clearTimeout(entry.timer);
     if (!m.ok) {
@@ -380,36 +407,43 @@ export class EmbedBridge {
     if (!result.success) throw new BridgeError("tool_result_invalid");
     return result.data;
   }
-  // Frozen capability traffic uses callCapability above. This legacy read path
-  // remains until the summary read semantics (A/B) are decided.
-  callTool(name: (typeof readTools)[number], args = {}): Promise<unknown> {
-    if (this.disposed)
-      return Promise.reject(new BridgeError("bridge_disposed"));
-    if (!this.initialized)
-      return Promise.reject(new BridgeError("bridge_not_initialized"));
-    const requestId = crypto.randomUUID();
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(requestId);
-        reject(new BridgeError("tool_call_timeout"));
-      }, 15000);
-      this.pending.set(requestId, {
-        method: "legacyCallTool",
-        resolve,
-        reject,
-        timer,
-      });
-      window.parent.postMessage(
-        {
-          protocol: "memoflow/1",
-          nonce: this.nonce,
-          method: "callTool",
-          requestId,
-          payload: { name, arguments: args },
-        },
-        "*",
-      );
-    });
+  readBodySummary(): Promise<BodySummary> {
+    return this.readProjection(
+      "plugin.bodysense.body.summary",
+      {},
+      BodySummaryProjection,
+    );
+  }
+  readAssessment(id?: string): Promise<BodyDocument> {
+    return this.readDocument("plugin.bodysense.body.assessment.get", id);
+  }
+  readTrainingPlan(id?: string): Promise<BodyDocument> {
+    return this.readDocument("plugin.bodysense.body.training_plan.get", id);
+  }
+  // An omitted id asks the kernel for the latest user-confirmed document.
+  private readDocument(
+    capability: string,
+    id: string | undefined,
+  ): Promise<BodyDocument> {
+    let input: { id: string } | Record<string, never> = {};
+    if (id !== undefined) {
+      const parsed = DocumentIdInput.safeParse({ id });
+      if (!parsed.success)
+        return Promise.reject(new BridgeError("invalid_input"));
+      input = parsed.data;
+    }
+    return this.readProjection(capability, input, BodyDocumentProjection);
+  }
+  private async readProjection<T>(
+    capability: string,
+    input: unknown,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    const result = schema.safeParse(
+      await this.callCapability(capability, input),
+    );
+    if (!result.success) throw new BridgeError("tool_result_invalid");
+    return result.data;
   }
   dispose() {
     if (this.disposed) return;
