@@ -26,7 +26,13 @@
     "tool:bodysense_assessment_get",
     "tool:bodysense_training_plan_get"
   ],
-  "artifacts": ["ui/index.html", "context/schema.json", "mcp/adapter.json"],
+  "artifacts": [
+    "ui/index.html",
+    "context/schema.json",
+    "mcp/adapter.json",
+    "assets/anatomy/z-anatomy-muscles-v1.glb",
+    "assets/anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt"
+  ],
   "ui": {
     "entry": "ui/index.html",
     "bridge": "memoflow/1"

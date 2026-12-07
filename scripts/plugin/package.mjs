@@ -28,6 +28,16 @@ try {
     });
   }
   await cp("plugin/README.md", path.join(staging, "README.md"));
+  // The anatomy atlas ships inside the package; its CC BY-SA attribution is
+  // part of the asset and must never be split from it.
+  for (const name of [
+    "z-anatomy-muscles-v1.glb",
+    "z-anatomy-muscles-v1.ATTRIBUTION.txt",
+  ]) {
+    const dir = path.join(staging, "assets", "anatomy");
+    await mkdir(dir, { recursive: true });
+    await cp(path.join("apps/web/public/anatomy", name), path.join(dir, name));
+  }
   for (const platform of ["linux", "darwin", "windows"]) {
     for (const arch of ["amd64", "arm64"]) {
       const dir = path.join(staging, "bin", `${platform}-${arch}`);
