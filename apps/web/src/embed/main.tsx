@@ -1,12 +1,14 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import {
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/react-query";
 import { BodyOverview } from "../features/consultation/components/workbench/BodyOverview";
+import { Button } from "@/components/ui/Button";
 import { EmbedBridge, applyTheme, type HostContext } from "./bridge";
 import "../index.css";
 
@@ -105,18 +107,56 @@ export function Workspace({ bridge }: { bridge: EmbedBridge }) {
     </main>
   );
 }
-function App() {
+type InitializeState = "pending" | "ok" | "failed";
+
+// Mirrors the route-level error card: the handshake failed before any workspace
+// data exists, so the whole embed shows a retryable failure state.
+function InitializeFailure({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-background p-6 text-foreground">
+      <section
+        role="alert"
+        aria-labelledby="embed-initialize-error-title"
+        className="w-full max-w-lg rounded-2xl border border-destructive/20 bg-card p-6 text-center shadow-sm"
+      >
+        <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+          <AlertTriangle className="size-5" aria-hidden="true" />
+        </span>
+        <h1
+          id="embed-initialize-error-title"
+          className="mt-4 text-lg font-semibold"
+        >
+          BodySense 暂时无法连接
+        </h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          与 MemoFlow 的初始化握手没有完成。请重试；若问题持续，请稍后再试。
+        </p>
+        <Button type="button" className="mt-5" onClick={onRetry}>
+          <RotateCcw className="size-4" aria-hidden="true" />
+          重试
+        </Button>
+      </section>
+    </div>
+  );
+}
+
+export function App() {
   const [context, setContext] = useState<HostContext | null>(null);
   const [bridge, setBridge] = useState<EmbedBridge | null>(null);
+  const [initializeState, setInitializeState] =
+    useState<InitializeState>("pending");
   useEffect(() => {
     const connection = new EmbedBridge((c) => {
       if (c) applyTheme(c);
       setContext(c);
     });
     setBridge(connection);
-    // The frozen protocol has the plugin initiate initialize; on rejection the
-    // waiting copy above remains (a dedicated failure state is a later slice).
-    void connection.initialize().catch(() => {});
+    // The frozen protocol has the plugin initiate initialize. A rejected
+    // handshake surfaces as its own failure state below, with a retry.
+    void connection.initialize().then(
+      () => setInitializeState("ok"),
+      () => setInitializeState("failed"),
+    );
     return () => {
       connection.dispose();
       client.clear();
@@ -125,6 +165,16 @@ function App() {
   useEffect(() => {
     if (!context) client.clear();
   }, [context]);
+  const retryInitialize = () => {
+    if (!bridge) return;
+    setInitializeState("pending");
+    void bridge.initialize().then(
+      () => setInitializeState("ok"),
+      () => setInitializeState("failed"),
+    );
+  };
+  if (initializeState === "failed")
+    return <InitializeFailure onRetry={retryInitialize} />;
   if (!context || !bridge)
     return <p role="status">等待 MemoFlow 初始化 BodySense…</p>;
   // Hidden/disposed iframe unmounts WebGL and query subscribers.

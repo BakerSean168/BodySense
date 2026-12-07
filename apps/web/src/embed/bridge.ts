@@ -233,8 +233,14 @@ export class EmbedBridge {
       );
       return this.initializePromise;
     }
-    this.initializePromise = this.sendInitialize(session);
-    return this.initializePromise;
+    const attempt = this.sendInitialize(session);
+    this.initializePromise = attempt;
+    // A rejected handshake must not stay cached: retrying has to start a fresh
+    // initialize instead of resolving against the already-rejected promise.
+    void attempt.catch(() => {
+      if (this.initializePromise === attempt) this.initializePromise = null;
+    });
+    return attempt;
   }
   private sendInitialize(session: string): Promise<void> {
     const id = crypto.randomUUID();

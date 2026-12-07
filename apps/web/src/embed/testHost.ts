@@ -19,6 +19,11 @@ export class HostFailure extends Error {
 
 export interface HostScript {
   readonly onCall: (call: HostCall) => unknown | Promise<unknown>;
+  /**
+   * Answers the initialize handshake. Defaults to accepting it; "reject" sends
+   * the frozen error receipt and "ignore" models a host that never replies.
+   */
+  readonly answerInitialize?: () => "accept" | "reject" | "ignore";
 }
 
 const InitializeReceipt = {
@@ -75,6 +80,15 @@ export class FakeHost {
     this.envelopes.push(data);
     if (data.protocol !== 1) return;
     if (data.method === "initialize") {
+      const answer = this.script.answerInitialize?.() ?? "accept";
+      if (answer === "ignore") return;
+      if (answer === "reject") {
+        this.reject(
+          String(data.id),
+          new HostFailure("BRIDGE_TARGET_REJECTED", "Unavailable"),
+        );
+        return;
+      }
       this.reply(String(data.id), InitializeReceipt);
       return;
     }
