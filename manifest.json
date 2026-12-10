@@ -7,7 +7,7 @@
     "id": "bodysense"
   },
   "engines": {
-    "memoflowPluginApi": ">=1.0.0 <2.0.0"
+    "memoflowPluginApi": ">=1.1.0 <2.0.0"
   },
   "platforms": ["desktop"],
   "sidecar": {

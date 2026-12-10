@@ -5,7 +5,9 @@ and Go sidecar; no Supabase, PostgreSQL, Redis, remote account or production dat
 is used. The plugin includes a local questionnaire, equipment inventory, user-authored
 records, image/report attachments and manual notes. OCR, PDF rendering, video
 and automatic episodic memory remain excluded. The MemoFlow host owns identity
-and light/dark mode; BodySense uses its native palette.
+and light/dark mode; BodySense uses its native palette. Plugin 0.2.0 requires
+MemoFlow plugin API 1.1.0, which isolates owner-UI-only capabilities from Agent
+MCP and host cards.
 
 ## Build and install
 
