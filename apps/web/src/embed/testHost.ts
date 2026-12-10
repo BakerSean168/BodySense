@@ -26,6 +26,7 @@ export interface HostScript {
   readonly answerInitialize?: () => "accept" | "reject" | "ignore";
   /** Frozen hostContext result, including the host-owned selection. */
   readonly hostContext?: () => unknown;
+  readonly themeMode?: "light" | "dark";
 }
 
 const InitializeReceipt = {
@@ -92,7 +93,13 @@ export class FakeHost {
         );
         return;
       }
-      this.reply(String(data.id), InitializeReceipt);
+      this.reply(String(data.id), {
+        ...InitializeReceipt,
+        theme: {
+          ...InitializeReceipt.theme,
+          mode: this.script.themeMode ?? "light",
+        },
+      });
       return;
     }
     if (data.method === "hostContext") {
@@ -148,6 +155,14 @@ export class FakeHost {
         source: this as unknown as MessageEventSource,
       }),
     );
+  }
+
+  pushTheme(mode: "light" | "dark", session = SESSION) {
+    this.deliver({
+      event: "themeChanged",
+      session,
+      theme: { ...InitializeReceipt.theme, mode },
+    });
   }
 
   /** Push the frozen selectionChanged event to the plugin frame. */

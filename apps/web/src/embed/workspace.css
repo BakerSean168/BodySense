@@ -1,0 +1,161 @@
+/* Only full-height embedding and bridge-backed content are special. The BodySense
+   canvas and business frames keep their native theme and presentation. */
+.body-plugin-workspace {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--background);
+  color: var(--foreground);
+}
+.body-plugin-canvas {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+.body-plugin-window-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.body-plugin-window-content .bc-person,
+.body-plugin-window-content .bc-business-window-body,
+.body-plugin-window-content .body-plugin-closure {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.body-plugin-window-content .bc-person-body,
+.body-plugin-window-content .bc-window-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.body-plugin-document {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-height: 100%;
+  padding: 16px;
+}
+.body-plugin-document p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.body-plugin-document .bc-dx-outcome {
+  margin: auto;
+}
+.body-plugin-secondary {
+  color: var(--bc-primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.bc-local-records {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+  margin-block: 16px;
+}
+.bc-local-records div {
+  background: var(--bc-subtle);
+  border: 1px solid var(--bc-line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.bc-local-records dt,
+.bc-local-note {
+  color: var(--bc-secondary);
+}
+.bc-local-records dd {
+  font-size: 22px;
+  font-weight: 600;
+  margin: 0;
+}
+.body-plugin-loading {
+  display: grid;
+  place-items: center;
+  flex: 1;
+}
+
+.body-plugin-render-error {
+  flex: 1;
+  min-height: 160px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  color: var(--foreground);
+  text-align: center;
+}
+.body-plugin-render-error h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.body-plugin-render-error p {
+  color: var(--muted-foreground);
+}
+.bc-local-embed-root {
+  width: 100%;
+  height: 100%;
+}
+.bc-local-record-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bc-primary);
+}
+.bc-local-record-text {
+  margin: 0 0 5px;
+  color: var(--bc-ink);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bc-local-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.bc-local-profile-form {
+  max-height: min(58dvh, 540px);
+  overflow: auto;
+  padding-right: 4px;
+}
+.bc-local-profile-form label {
+  display: grid;
+  gap: 5px;
+  color: var(--bc-ink);
+}
+.bc-local-profile-form input,
+.bc-local-profile-form select,
+.bc-local-profile-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  color: var(--bc-ink);
+  background: var(--bc-paper);
+  border: 1px solid var(--bc-line);
+  border-radius: 8px;
+  font: inherit;
+}
+
+[data-slot="dialog-content"].bc-embedded-onboarding {
+  inset: 0;
+  transform: none;
+  translate: none;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  max-width: none;
+  animation: none;
+  display: block;
+  padding: 0;
+  border-radius: 0;
+  overflow: auto;
+  background: var(--background);
+}

@@ -20,6 +20,20 @@ export type EquipmentAssetUpdateInput = Parameters<
   typeof updateEquipmentAsset
 >[1];
 
+/** The native inventory does not require a cloud identity in local workspaces. */
+export type EquipmentInventoryAsset = Omit<EquipmentAsset, "user_id">;
+export interface EquipmentInventoryPort {
+  list(): Promise<{ items: EquipmentInventoryAsset[] }>;
+  create(input: EquipmentAssetCreateInput): Promise<unknown>;
+  update(id: string, input: EquipmentAssetUpdateInput): Promise<unknown>;
+}
+
+/** Validate both cloud and embedded inventory input at the owning adapter. */
+export const parseEquipmentCreate = (input: EquipmentAssetCreateInput) =>
+  CreateEquipmentAssetRequest.parse(input);
+export const parseEquipmentUpdate = (input: EquipmentAssetUpdateInput) =>
+  UpdateEquipmentAssetRequest.parse(input);
+
 export const equipmentKeys = {
   all: ["equipment"] as const,
 };
@@ -31,7 +45,7 @@ export const equipmentService = {
   create: (input: EquipmentAssetCreateInput): Promise<EquipmentAsset> =>
     withOpenApiError(() =>
       createEquipmentAsset(
-        CreateEquipmentAssetRequest.parse(input),
+        parseEquipmentCreate(input),
         undefined,
         openApiAuthFetch,
       ),
@@ -44,7 +58,7 @@ export const equipmentService = {
     withOpenApiError(() =>
       updateEquipmentAsset(
         id,
-        UpdateEquipmentAssetRequest.parse(input),
+        parseEquipmentUpdate(input),
         undefined,
         openApiAuthFetch,
       ),
@@ -53,7 +67,7 @@ export const equipmentService = {
 
 /** The update body that keeps every field and changes only availability. */
 export function availabilityChange(
-  asset: EquipmentAsset,
+  asset: EquipmentInventoryAsset,
   availability: EquipmentAssetUpdateInput["availability"],
 ): EquipmentAssetUpdateInput {
   return {

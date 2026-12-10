@@ -26,7 +26,9 @@
   color: var(--bc-ink);
   font-family: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 }
-.body-canvas-theme.bc-dark {
+/* Portaled dialogs live outside the canvas subtree; embedded mode is document-owned. */
+.body-canvas-theme.bc-dark:not([data-bodysense-host-theme="light"] *),
+:root[data-bodysense-host-theme="dark"] .body-canvas-theme {
   --bc-canvas: #18211c;
   --bc-stage: #1b251e;
   --bc-paper: #243027;
@@ -1210,4 +1212,12 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+}
+
+/* The original Dock and tool rail remain in the embedding panel. */
+.bc-workspace[data-embedded="true"] {
+  height: 100%;
+}
+.bc-workspace[data-embedded="true"] .bc-stage {
+  inset: 0;
 }

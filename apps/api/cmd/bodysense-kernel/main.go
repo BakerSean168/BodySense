@@ -90,6 +90,18 @@ func run() error {
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "bodysense.body", Version: version}, nil)
 	annotations := &mcp.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: boolPtr(false), IdempotentHint: true, OpenWorldHint: boolPtr(false)}
+	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_ui_profile_get", Description: "Read the local user-entered profile for the embedded UI", Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, localbody.Projection, error) {
+		p, e := service.ReadProfile(ctx)
+		return nil, p, e
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_ui_profile_save", Description: "Save explicitly submitted local profile fields and baseline records", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in localbody.ProfileSaveInput) (*mcp.CallToolResult, localbody.Projection, error) {
+		p, e := service.SaveProfile(ctx, in)
+		return nil, p, e
+	})
+	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_ui_profile_entries", Description: "Owner UI: manage local profile identity, equipment, user statements, attachments and personal notes", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: boolPtr(true), OpenWorldHint: boolPtr(false)}}, func(ctx context.Context, _ *mcp.CallToolRequest, in localbody.ProfileEntryInput) (*mcp.CallToolResult, localbody.ProfileEntryResult, error) {
+		result, e := service.ProfileEntries(ctx, in)
+		return nil, result, e
+	})
 	mcp.AddTool(server, &mcp.Tool{Name: "bodysense_body_summary", Description: "Read bounded local body summary; no clinical inference", Annotations: annotations}, func(ctx context.Context, _ *mcp.CallToolRequest, _ EmptyInput) (*mcp.CallToolResult, localbody.Projection, error) {
 		p, e := service.BodySummary(ctx)
 		return nil, p, e

@@ -2,12 +2,12 @@
   "manifestVersion": 1,
   "id": "bodysense.body",
   "name": "BodySense",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": {
     "id": "bodysense"
   },
   "engines": {
-    "memoflowPluginApi": ">=1.0.0 <2.0.0"
+    "memoflowPluginApi": ">=1.1.0 <2.0.0"
   },
   "platforms": ["desktop"],
   "sidecar": {
@@ -53,7 +53,10 @@
       "plugin.bodysense.body.task_proposal.get",
       "plugin.bodysense.body.task_proposal.record",
       "plugin.bodysense.body.context_write.get",
-      "plugin.bodysense.body.context_write.record"
+      "plugin.bodysense.body.context_write.record",
+      "plugin.bodysense.body.ui.profile.get",
+      "plugin.bodysense.body.ui.profile.save",
+      "plugin.bodysense.body.ui.profile.entries"
     ]
   },
   "context": {

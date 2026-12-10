@@ -24,6 +24,7 @@ export function UploadsCategory({
   mobile = false,
   addOpen = false,
   onAddOpenChange,
+  local,
 }: {
   uploads: readonly ProfileUploadLike[];
   category: "media" | "reports";
@@ -31,6 +32,11 @@ export function UploadsCategory({
   /** The window header "+" opens the file picker. */
   addOpen?: boolean;
   onAddOpenChange?: (open: boolean) => void;
+  local?: {
+    upload: (file: File) => Promise<void>;
+    open: (upload: ProfileUploadLike) => void;
+    remove: (upload: ProfileUploadLike) => void;
+  };
 }) {
   const items = selectUploadsByCategory(uploads, category);
   const uploadFile = useUploadStore((state) => state.uploadFile);
@@ -51,10 +57,12 @@ export function UploadsCategory({
     setUploading(true);
     setFailed(null);
     try {
-      await uploadFile(
-        file,
-        category === "reports" ? "report" : "consultation_photo",
-      );
+      if (local) await local.upload(file);
+      else
+        await uploadFile(
+          file,
+          category === "reports" ? "report" : "consultation_photo",
+        );
       lastFile.current = null;
     } catch {
       setFailed({ name: file.name, size: file.size, at: new Date() });
@@ -71,7 +79,15 @@ export function UploadsCategory({
       className="sr-only"
       tabIndex={-1}
       aria-hidden="true"
-      accept={category === "reports" ? "image/*,application/pdf" : "image/*"}
+      accept={
+        local
+          ? category === "reports"
+            ? "image/png,image/jpeg,image/webp,image/gif,application/pdf"
+            : "image/png,image/jpeg,image/webp,image/gif"
+          : category === "reports"
+            ? "image/*,application/pdf"
+            : "image/*"
+      }
       onChange={(event) => {
         const file = event.target.files?.[0];
         event.target.value = "";
@@ -134,7 +150,7 @@ export function UploadsCategory({
       </IconTip>
     </div>
   ) : null;
-  if (deleting) {
+  if (deleting && !local) {
     return (
       <PersonAssetDeletion
         upload={deleting}
@@ -160,11 +176,19 @@ export function UploadsCategory({
               <ImageIcon size={24} />
             )
           }
-          title={category === "reports" ? "还没有报告" : "还没有照片或视频"}
+          title={
+            category === "reports"
+              ? "还没有报告"
+              : local
+                ? "还没有照片"
+                : "还没有照片或视频"
+          }
           description={
             category === "reports"
               ? "体检、影像或化验报告"
-              : "动作视频或身体照片"
+              : local
+                ? "身体照片（本地图片）"
+                : "动作视频或身体照片"
           }
         />
         {status}
@@ -176,14 +200,22 @@ export function UploadsCategory({
       {picker}
       {status}
       {category === "media" ? (
-        <PersonMediaGrid uploads={items} initialLimit={mobile ? 6 : 8} />
+        <PersonMediaGrid
+          uploads={items}
+          initialLimit={mobile ? 6 : 8}
+          onOpen={local?.open}
+          onDelete={local?.remove}
+        />
       ) : (
         <ul className="bc-person-reports">
           {items.map((upload) => (
             <ReportCard
               key={upload.id}
               upload={upload}
-              onDelete={() => setDeleting(upload)}
+              onDelete={() =>
+                local ? local.remove(upload) : setDeleting(upload)
+              }
+              onOpen={local ? () => local.open(upload) : undefined}
             />
           ))}
         </ul>

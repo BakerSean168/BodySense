@@ -4,16 +4,20 @@ import {
   availabilityChange,
   equipmentKeys,
   equipmentService,
-  type EquipmentAsset,
+  type EquipmentInventoryAsset as EquipmentAsset,
+  type EquipmentInventoryPort,
 } from "@/features/profile/services/equipmentService";
 import { ApiRequestError, errorMessage } from "@/lib/api-client";
 import { removeWithUndo, usePendingRemovals } from "@/hooks/useUndoableRemoval";
 
-export function useEquipmentInventory(canEdit: boolean) {
+export function useEquipmentInventory(
+  canEdit: boolean,
+  service: EquipmentInventoryPort = equipmentService,
+) {
   const queryClient = useQueryClient();
   const inventory = useQuery({
     queryKey: equipmentKeys.all,
-    queryFn: equipmentService.list,
+    queryFn: service.list,
   });
   const hidden = usePendingRemovals((state) => state.hidden);
   const equipment = (inventory.data?.items ?? []).filter(
@@ -28,12 +32,15 @@ export function useEquipmentInventory(canEdit: boolean) {
   // One key per add attempt, so a network retry replays instead of duplicating.
   const createKey = useRef<string | null>(null);
   const onConflict = (cause: unknown) => {
-    if (cause instanceof ApiRequestError && cause.status === 409) {
+    if (
+      service !== equipmentService ||
+      (cause instanceof ApiRequestError && cause.status === 409)
+    ) {
       void refresh();
     }
   };
   const create = useMutation({
-    mutationFn: equipmentService.create,
+    mutationFn: service.create,
     onSuccess: refresh,
     onError: onConflict,
   });
@@ -44,11 +51,7 @@ export function useEquipmentInventory(canEdit: boolean) {
     }: {
       asset: EquipmentAsset;
       availability: EquipmentAsset["availability"];
-    }) =>
-      equipmentService.update(
-        asset.id,
-        availabilityChange(asset, availability),
-      ),
+    }) => service.update(asset.id, availabilityChange(asset, availability)),
     onSuccess: refresh,
     onError: onConflict,
   });
@@ -85,10 +88,7 @@ export function useEquipmentInventory(canEdit: boolean) {
       id: asset.id,
       message: `已移除“${asset.display_name}”`,
       commit: async () => {
-        await equipmentService.update(
-          asset.id,
-          availabilityChange(asset, "retired"),
-        );
+        await service.update(asset.id, availabilityChange(asset, "retired"));
         await refresh();
       },
       onError: (cause) => {

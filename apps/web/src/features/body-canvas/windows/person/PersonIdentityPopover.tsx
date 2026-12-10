@@ -41,24 +41,35 @@ const UNIT_OPTIONS = [
 export function PersonIdentityPopover({
   onClose,
   onOpenRecords,
+  local,
 }: {
   onClose: () => void;
   /** Opens the 身体档案 drawer (files, source removal and erasure live there). */
   onOpenRecords?: () => void;
+  local?: {
+    value: ProfileEditable;
+    displayName: string;
+    save: (draft: ProfileEditable) => Promise<ProfileEditable>;
+    onQuestionnaire?: () => void;
+  };
 }) {
   const profile = useProfileStore((state) => state.profile);
   const accountEmail = useAuthStore((state) => state.user?.email ?? "");
   // Same fallback as the Person header, so an empty nickname says what shows.
-  const fallbackName = personDisplayName({ accountEmail }).name;
+  const fallbackName =
+    local?.displayName ?? personDisplayName({ accountEmail }).name;
   const saveProfile = useProfileStore((state) => state.saveProfile);
   const panelRef = useRef<HTMLDivElement>(null);
-  const [draft, setDraft] = useState<ProfileEditable>(() =>
-    editableProfile(profile),
+  const [draft, setDraft] = useState<ProfileEditable>(
+    () => local?.value ?? editableProfile(profile),
   );
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const stored = useMemo(() => editableProfile(profile), [profile]);
+  const stored = useMemo(
+    () => local?.value ?? editableProfile(profile),
+    [profile, local?.value],
+  );
   const dirty = (Object.keys(stored) as Array<keyof ProfileEditable>).some(
     (key) => (draft[key] ?? null) !== (stored[key] ?? null),
   );
@@ -106,8 +117,8 @@ export function PersonIdentityPopover({
     setError(null);
   };
 
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const submit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
     if (!dirty || saving) return;
     if (draft.birth_date && draft.birth_date > today) {
       setError("出生日期不能晚于今天。");
@@ -116,11 +127,11 @@ export function PersonIdentityPopover({
     setSaving(true);
     setError(null);
     try {
-      const saved = await saveProfile(draft);
-      setDraft(editableProfile(saved));
+      if (local) setDraft(await local.save(draft));
+      else setDraft(editableProfile(await saveProfile(draft)));
       setNotice("已保存");
     } catch (cause) {
-      if (cause instanceof ProfileConflictError) {
+      if (!local && cause instanceof ProfileConflictError) {
         setDraft(editableProfile(useProfileStore.getState().profile));
         setError(cause.message);
       } else {
@@ -132,6 +143,12 @@ export function PersonIdentityPopover({
   };
 
   const disabled = saving;
+  const age = (() => {
+    if (!draft.birth_date || draft.birth_date > today) return null;
+    const years =
+      Number(today.slice(0, 4)) - Number(draft.birth_date.slice(0, 4));
+    return years - (today.slice(5) < draft.birth_date.slice(5) ? 1 : 0);
+  })();
 
   return (
     <div
@@ -143,6 +160,9 @@ export function PersonIdentityPopover({
     >
       <div className="bc-identity-head">
         <h2>个人资料</h2>
+        {local && age !== null && (
+          <span className="bc-person-count">{age} 岁</span>
+        )}
       </div>
       <form className="bc-identity-form" onSubmit={submit} noValidate>
         <div className="bc-identity-row">
@@ -157,7 +177,7 @@ export function PersonIdentityPopover({
             maxLength={40}
             placeholder={fallbackName}
             autoComplete="nickname"
-            disabled={disabled}
+            disabled={disabled || Boolean(local)}
           />
         </div>
         <fieldset className="bc-identity-row">
@@ -222,6 +242,18 @@ export function PersonIdentityPopover({
           </p>
         ) : null}
         <div className="bc-identity-actions">
+          {local?.onQuestionnaire && (
+            <button
+              type="button"
+              className="bc-text-button bc-identity-records"
+              onClick={() => {
+                onClose();
+                local.onQuestionnaire?.();
+              }}
+            >
+              身体问卷
+            </button>
+          )}
           {onOpenRecords ? (
             <button
               type="button"
@@ -239,7 +271,8 @@ export function PersonIdentityPopover({
             关闭
           </button>
           <button
-            type="submit"
+            type={local ? "button" : "submit"}
+            onClick={local ? () => void submit() : undefined}
             className="bc-button bc-primary"
             disabled={!dirty || saving}
           >

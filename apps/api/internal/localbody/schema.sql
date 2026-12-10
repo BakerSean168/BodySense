@@ -80,3 +80,30 @@ CREATE TABLE IF NOT EXISTS context_write_outbox (
  created_at TEXT NOT NULL,
  UNIQUE(object_type, object_id, domain_revision, operation)
 );
+-- Profile-local, user-entered baseline. Existing body records remain authoritative.
+CREATE TABLE IF NOT EXISTS personal_profile (
+ id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL CHECK(json_valid(payload)),
+ revision INTEGER NOT NULL CHECK(revision>0), updated_at TEXT NOT NULL
+);
+-- Local owner-UI create receipts; retried adds must not create duplicate items.
+CREATE TABLE IF NOT EXISTS profile_entry_requests (
+ id TEXT PRIMARY KEY, request_hash TEXT NOT NULL CHECK(length(request_hash)=64)
+);
+
+-- Backfill previously completed profiles; a standalone identity edit is not onboarding.
+CREATE TABLE IF NOT EXISTS personal_profile_state (
+ id INTEGER PRIMARY KEY CHECK(id=1), initialized INTEGER NOT NULL CHECK(initialized IN(0,1))
+);
+INSERT OR IGNORE INTO personal_profile_state SELECT id,1 FROM personal_profile;
+-- User-owned attachments. Files are deliberately in this profile's DB, not
+-- the package-managed assets directory which is replaced on upgrades.
+CREATE TABLE IF NOT EXISTS profile_attachments (
+ id TEXT PRIMARY KEY, category TEXT NOT NULL CHECK(category IN('media','reports')),
+ name TEXT NOT NULL, mime TEXT NOT NULL, content BLOB NOT NULL,
+ created_at TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0)
+);
+-- Explicitly authored notes, never agent-generated clinical evidence.
+CREATE TABLE IF NOT EXISTS profile_notes (
+ id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN('memory','hypothesis','episode')),
+ content TEXT NOT NULL, created_at TEXT NOT NULL, revision INTEGER NOT NULL CHECK(revision>0)
+);

@@ -15,6 +15,7 @@ export function BodyFactRecordForm({
   when,
   saving,
   blocked = false,
+  sandboxed = false,
   saveError,
   onKindChange,
   onStatementChange,
@@ -29,6 +30,7 @@ export function BodyFactRecordForm({
   saving: boolean;
   /** The ledger is mid-sync; the draft stays but cannot be saved yet. */
   blocked?: boolean;
+  sandboxed?: boolean;
   saveError: string | null;
   onKindChange: (kind: FactKind) => void;
   onStatementChange: (value: string) => void;
@@ -39,6 +41,23 @@ export function BodyFactRecordForm({
   return (
     <form
       className="bc-equipment-form bc-person-record-form"
+      onKeyDown={(event) => {
+        if (
+          sandboxed &&
+          event.key === "Enter" &&
+          !event.nativeEvent.isComposing &&
+          event.target instanceof HTMLInputElement
+        ) {
+          event.preventDefault();
+          if (
+            !saving &&
+            !blocked &&
+            statement.trim() &&
+            event.currentTarget.reportValidity()
+          )
+            onSubmit();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit();
@@ -84,7 +103,20 @@ export function BodyFactRecordForm({
       </label>
       <div className="bc-record-actions">
         <button
-          type="submit"
+          type={sandboxed ? "button" : "submit"}
+          onClick={
+            sandboxed
+              ? (event) => {
+                  if (
+                    !saving &&
+                    !blocked &&
+                    statement.trim() &&
+                    event.currentTarget.form?.reportValidity()
+                  )
+                    onSubmit();
+                }
+              : undefined
+          }
           className="bc-button bc-primary"
           disabled={saving || blocked || !statement.trim()}
         >

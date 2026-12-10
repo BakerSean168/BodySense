@@ -12,10 +12,6 @@ export default defineConfig((env) => {
       ...config.resolve,
       alias: {
         ...config.resolve?.alias,
-        "../model/vanatomePin": path.resolve(
-          import.meta.dirname,
-          "src/embed/atlasPin.ts",
-        ),
         // Embedded diagnostics must not initialize auth or contact the old API.
         "@/lib/clientDiagnostics": path.resolve(
           import.meta.dirname,
@@ -24,8 +20,11 @@ export default defineConfig((env) => {
       },
     },
     define: {
+      "import.meta.env.VITE_BODYSENSE_REFERENCE_MUSCLES_URL": JSON.stringify(
+        "./assets/anatomy/z-anatomy-muscles-v1.glb",
+      ),
       "import.meta.env.VITE_BODYSENSE_ANATOMY_CATALOG_URL": JSON.stringify(
-        "./assets/anatomy/catalog.json",
+        "./assets/anatomy/vanatome/releases/1.4.0/catalog.json",
       ),
     },
     build: {

@@ -49,10 +49,12 @@ export function PersonCategoryMenu({
   value,
   onChange,
   counts = {},
+  includeMemory,
 }: {
   value: ProfileCategoryId;
   onChange: (category: ProfileCategoryId) => void;
   counts?: Partial<Record<ProfileCategoryId, string>>;
+  includeMemory?: boolean;
 }) {
   const id = useId();
   const labelId = `${id}-label`;
@@ -67,7 +69,9 @@ export function PersonCategoryMenu({
   const meta = getProfileCategoryMeta(value);
   // The memory preview only joins the established five when its build flag is
   // on; the flag-off list is byte-for-byte the existing navigation contract.
-  const categories = profileCategories(episodicNotesControlsEnabled());
+  const categories = profileCategories(
+    includeMemory ?? episodicNotesControlsEnabled(),
+  );
 
   useEffect(() => {
     if (open) list.current?.focus();

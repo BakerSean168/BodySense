@@ -88,7 +88,9 @@ export async function loadPinnedReferenceAtlasSurface(
  * hashed `dist/assets/` files are published to the static CDN under BASE_URL,
  * so a BASE_URL-relative path 404s when the CDN base is configured.
  */
-export const REFERENCE_MUSCLES_URL = "/anatomy/z-anatomy-muscles-v1.glb";
+export const REFERENCE_MUSCLES_URL =
+  import.meta.env.VITE_BODYSENSE_REFERENCE_MUSCLES_URL ||
+  "/anatomy/z-anatomy-muscles-v1.glb";
 
 export async function loadPinnedReferenceMuscles(
   options: {

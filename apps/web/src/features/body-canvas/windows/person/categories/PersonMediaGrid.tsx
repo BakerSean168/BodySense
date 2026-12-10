@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Image as ImageIcon, Play } from "lucide-react";
+import { Image as ImageIcon, Play, Trash2 } from "lucide-react";
 import { formatFileSize } from "../../../model/profileCategories";
 import {
   groupMediaByMonth,
@@ -25,11 +25,15 @@ export function PersonMediaGrid({
   uploads,
   initialLimit,
   now,
+  onOpen,
+  onDelete,
 }: {
   uploads: readonly PersonMediaUpload[];
   /** Tiles shown before "查看全部" (Penpot: 8 desktop, 6 mobile). */
   initialLimit: number;
   now?: Date;
+  onOpen?: (upload: PersonMediaUpload) => void;
+  onDelete?: (upload: PersonMediaUpload) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   const groups = useMemo(() => groupMediaByMonth(uploads, now), [uploads, now]);
@@ -52,7 +56,12 @@ export function PersonMediaGrid({
           </h3>
           <ul className="bc-person-media-grid">
             {group.tiles.map((tile) => (
-              <MediaTile key={tile.upload.id} tile={tile} />
+              <MediaTile
+                key={tile.upload.id}
+                tile={tile}
+                onOpen={onOpen}
+                onDelete={onDelete}
+              />
             ))}
           </ul>
         </section>
@@ -72,7 +81,15 @@ export function PersonMediaGrid({
   );
 }
 
-function MediaTile({ tile }: { tile: PersonMediaTile }) {
+function MediaTile({
+  tile,
+  onOpen,
+  onDelete,
+}: {
+  tile: PersonMediaTile;
+  onOpen?: (upload: PersonMediaUpload) => void;
+  onDelete?: (upload: PersonMediaUpload) => void;
+}) {
   const { upload, kind, state, dateLabel } = tile;
   const overlay = STATE_LABELS[state];
   return (
@@ -99,6 +116,26 @@ function MediaTile({ tile }: { tile: PersonMediaTile }) {
       <span className="bc-person-media-meta">
         {formatFileSize(upload.file_size)} · {dateLabel}
       </span>
+      {onOpen && (
+        <button
+          type="button"
+          className="bc-text-button"
+          onClick={() => onOpen(upload)}
+          aria-label={`查看${upload.original_name}`}
+        >
+          查看
+        </button>
+      )}
+      {onDelete && (
+        <button
+          type="button"
+          className="bc-icon-button"
+          onClick={() => onDelete(upload)}
+          aria-label={`删除${upload.original_name}`}
+        >
+          <Trash2 size={15} />
+        </button>
+      )}
     </li>
   );
 }

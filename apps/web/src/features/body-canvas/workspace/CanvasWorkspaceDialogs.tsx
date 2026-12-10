@@ -26,6 +26,7 @@ export function CanvasWorkspaceDialogs({
   themePreference,
   onThemePreferenceChange,
   themeClass,
+  embedded = false,
 }: {
   canvasOverlay: "help" | null;
   onCanvasOverlayChange: (value: "help" | null) => void;
@@ -34,6 +35,7 @@ export function CanvasWorkspaceDialogs({
   themePreference: ThemePreference;
   onThemePreferenceChange: (value: ThemePreference) => void;
   themeClass: string;
+  embedded?: boolean;
 }) {
   const [loggingOut, setLoggingOut] = useState(false);
   const logout = useAuthStore((state) => state.logout);
@@ -79,7 +81,9 @@ export function CanvasWorkspaceDialogs({
                         ["F / Space", "暂停或继续动作"],
                       ]
                     : []),
-                  ["M / P / D / T", "个人档案、训练计划、诊断、训练执行"],
+                  embedded
+                    ? ["M / P / D", "个人档案、训练计划、诊断"]
+                    : ["M / P / D / T", "个人档案、训练计划、诊断、训练执行"],
                   ["L / R", "精细解剖图层、复位视角"],
                   ["Z / Esc", "撤销选区、逐层返回"],
                 ].map(([key, label]) => (

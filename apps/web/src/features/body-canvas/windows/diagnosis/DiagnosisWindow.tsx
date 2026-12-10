@@ -20,6 +20,27 @@ import {
  * Proposals are never rendered as conditions and nothing is shown as
  * committed without a settlement receipt.
  */
+export function DiagnosisWindowFrame({
+  children,
+  footer,
+}: {
+  children: ReactNode;
+  footer?: ReactNode;
+}) {
+  return (
+    <section
+      className="bc-business-window-body bc-dx"
+      aria-label="综合诊断"
+      data-testid="diagnosis-window"
+    >
+      <div className="bc-window-body" role="region" aria-label="当前诊断内容">
+        {children}
+      </div>
+      {footer}
+    </section>
+  );
+}
+
 export function DiagnosisWindow({
   view,
   selectedConditionId = null,
@@ -157,30 +178,19 @@ export function DiagnosisWindow({
   }
 
   return (
-    <section
-      className="bc-business-window-body bc-dx"
-      aria-label="综合诊断"
-      data-testid="diagnosis-window"
-    >
-      <div className="bc-window-body" role="region" aria-label="当前诊断内容">
-        {error || loading || scene === "history" ? null : safetyNote}
-        {partialError ? (
-          <Banner tone="bad" mark="counter" role="alert">
-            {partialError}
-            {onRetry ? (
-              <button
-                type="button"
-                className="bc-text-button"
-                onClick={onRetry}
-              >
-                重新读取
-              </button>
-            ) : null}
-          </Banner>
-        ) : null}
-        {body}
-      </div>
-      {footer}
-    </section>
+    <DiagnosisWindowFrame footer={footer}>
+      {error || loading || scene === "history" ? null : safetyNote}
+      {partialError ? (
+        <Banner tone="bad" mark="counter" role="alert">
+          {partialError}
+          {onRetry ? (
+            <button type="button" className="bc-text-button" onClick={onRetry}>
+              重新读取
+            </button>
+          ) : null}
+        </Banner>
+      ) : null}
+      {body}
+    </DiagnosisWindowFrame>
   );
 }

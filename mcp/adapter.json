@@ -14,6 +14,9 @@
     "plugin.bodysense.body.task_proposal.get": "bodysense_task_proposal_get",
     "plugin.bodysense.body.task_proposal.record": "bodysense_task_proposal_record",
     "plugin.bodysense.body.context_write.get": "bodysense_context_write_get",
-    "plugin.bodysense.body.context_write.record": "bodysense_context_write_record"
+    "plugin.bodysense.body.context_write.record": "bodysense_context_write_record",
+    "plugin.bodysense.body.ui.profile.get": "bodysense_ui_profile_get",
+    "plugin.bodysense.body.ui.profile.save": "bodysense_ui_profile_save",
+    "plugin.bodysense.body.ui.profile.entries": "bodysense_ui_profile_entries"
   }
 }

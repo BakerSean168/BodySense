@@ -31,7 +31,7 @@ export function CanvasPlaybackControls({
   onTogglePlaying: () => void;
   onSpeedChange: (speed: number) => void;
   onSeek: (phase: number) => void;
-  onAsk: () => void;
+  onAsk?: () => void;
 }) {
   return (
     <>
@@ -74,13 +74,15 @@ export function CanvasPlaybackControls({
                 onValueChange={(next) => onSpeedChange(Number(next))}
               />
             </label>
-            <button
-              className="bc-icon-button"
-              onClick={onAsk}
-              aria-label="询问当前动作"
-            >
-              <MessageCircle size={19} />
-            </button>
+            {onAsk && (
+              <button
+                className="bc-icon-button"
+                onClick={onAsk}
+                aria-label="询问当前动作"
+              >
+                <MessageCircle size={19} />
+              </button>
+            )}
           </section>
           <span className="bc-motion-disclaimer">
             参考动画 · 不估算真实受力，不作为医学评估

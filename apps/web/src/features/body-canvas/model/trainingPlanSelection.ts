@@ -72,11 +72,12 @@ export const SELECTED_PLAN_STORAGE_KEY = "bodysense.training.selectedPlanId";
 export function readSelectedPlanId(
   storage?: Pick<Storage, "getItem">,
 ): string | null {
-  const target =
-    storage ??
-    (typeof window === "undefined" ? undefined : window.localStorage);
-  if (!target) return null;
   try {
+    // Accessing the Storage property itself can throw in an opaque-origin iframe.
+    const target =
+      storage ??
+      (typeof window === "undefined" ? undefined : window.localStorage);
+    if (!target) return null;
     const value = target.getItem(SELECTED_PLAN_STORAGE_KEY);
     return value && value.trim() ? value : null;
   } catch {
@@ -88,11 +89,11 @@ export function writeSelectedPlanId(
   planId: string | null,
   storage?: Pick<Storage, "setItem"> & Partial<Pick<Storage, "removeItem">>,
 ): void {
-  const target =
-    storage ??
-    (typeof window === "undefined" ? undefined : window.localStorage);
-  if (!target) return;
   try {
+    const target =
+      storage ??
+      (typeof window === "undefined" ? undefined : window.localStorage);
+    if (!target) return;
     if (planId) target.setItem(SELECTED_PLAN_STORAGE_KEY, planId);
     else target.removeItem?.(SELECTED_PLAN_STORAGE_KEY);
   } catch {

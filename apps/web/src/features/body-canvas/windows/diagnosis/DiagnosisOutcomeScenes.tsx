@@ -138,7 +138,13 @@ export function SafetyScene({ stopped }: { stopped: boolean }) {
   );
 }
 
-export function EmptyScene({ onOpenChat }: { onOpenChat?: () => void }) {
+export function EmptyScene({
+  onOpenChat,
+  description = "记录足够后，可以在对话里请求一次正式分析",
+}: {
+  onOpenChat?: () => void;
+  description?: string;
+}) {
   // Penpot Diagnosis / Empty: the chat mark asks for a formal analysis.
   return (
     <div
@@ -150,7 +156,7 @@ export function EmptyScene({ onOpenChat }: { onOpenChat?: () => void }) {
         className="py-0"
         icon={<Stethoscope size={24} strokeWidth={2.2} />}
         title="还没有诊断"
-        description="记录足够后，可以在对话里请求一次正式分析"
+        description={description}
         action={
           onOpenChat ? (
             <button

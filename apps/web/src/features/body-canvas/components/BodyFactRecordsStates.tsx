@@ -60,10 +60,12 @@ export function BodyFactRecordsEmpty({
   habitsOnly,
   notice,
   related,
+  embedded = false,
 }: {
   habitsOnly: boolean;
   notice: string | null;
   related?: ReactNode;
+  embedded?: boolean;
 }) {
   return (
     <EmptyState
@@ -71,9 +73,13 @@ export function BodyFactRecordsEmpty({
       icon={habitsOnly ? <Repeat2 size={24} /> : <FileText size={24} />}
       title={habitsOnly ? "还没有生活习惯" : "还没有身体记录"}
       description={
-        habitsOnly
-          ? "作息、久坐、饮食这些，在对话里说过就会整理到这里"
-          : "在对话里说一句身体感受，就会出现在这里"
+        embedded
+          ? habitsOnly
+            ? "记录作息、久坐、饮食等生活习惯"
+            : "使用右上角加号补充你的身体感受和经历"
+          : habitsOnly
+            ? "作息、久坐、饮食这些，在对话里说过就会整理到这里"
+            : "在对话里说一句身体感受，就会出现在这里"
       }
     >
       {notice ? (

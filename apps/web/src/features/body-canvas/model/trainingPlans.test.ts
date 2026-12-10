@@ -345,6 +345,23 @@ describe("TrainingPlan window view model", () => {
 });
 
 describe("selected plan persistence", () => {
+  it("tolerates an opaque-origin Storage property getter throwing SecurityError", () => {
+    const previous = Object.getOwnPropertyDescriptor(window, "localStorage");
+    Object.defineProperty(window, "localStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Sandboxed storage", "SecurityError");
+      },
+    });
+    try {
+      expect(readSelectedPlanId()).toBeNull();
+      expect(() => writeSelectedPlanId("plan-1")).not.toThrow();
+      expect(() => writeSelectedPlanId(null)).not.toThrow();
+    } finally {
+      if (previous) Object.defineProperty(window, "localStorage", previous);
+      else Reflect.deleteProperty(window, "localStorage");
+    }
+  });
   it("round-trips through storage and tolerates blocked storage", () => {
     const store = new Map<string, string>();
     const storage = {

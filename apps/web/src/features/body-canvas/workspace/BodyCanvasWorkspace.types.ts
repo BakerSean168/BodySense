@@ -18,7 +18,16 @@ export interface BodyCanvasWorkspaceProps {
   latestUserMessage?: DiagnosisRequestMessage | null;
   /** Days the user wrote in, for the Chat header picker and history list. */
   chatHistory?: ChatHistory;
-  onAskContext: (context: ConsultationSpatialContext) => void;
+  onAskContext?: (context: ConsultationSpatialContext) => void;
+  /** The embedded host supplies business data; the native canvas owns the Dock,
+   * window stack and presentation in both environments. */
+  embedded?: {
+    renderWindow: (window: BusinessWindowId) => ReactNode;
+    renderHeader?: (window: BusinessWindowId) => ReactNode;
+    renderActions?: (window: BusinessWindowId) => ReactNode;
+  };
+  /** The embedding host owns appearance; standalone keeps its own preference. */
+  hostThemeMode?: "light" | "dark";
   onOpenProfile: () => void;
   /** Real profile values for the Person window; never invented when absent. */
   identity?: PersonProfileIdentity;

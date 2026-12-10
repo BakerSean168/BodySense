@@ -112,15 +112,33 @@ function dateBounds() {
   return { min: format(min), max: format(max) };
 }
 
-export function OnboardingWizard() {
+export function OnboardingWizard({
+  local,
+}: {
+  local?: {
+    initial?: Partial<OnboardingAnswers>;
+    save: (answers: OnboardingAnswers) => Promise<void>;
+    upload: ReactNode;
+    onClose: () => void;
+  };
+} = {}) {
   const navigate = useNavigate();
   const { fetchProfile } = useProfileStore();
 
   const [stepIndex, setStepIndex] = useState(0);
-  const [answers, setAnswers] = useState<OnboardingAnswers>(INITIAL_ANSWERS);
-  const [birthInput, setBirthInput] = useState("");
-  const [heightInput, setHeightInput] = useState("");
-  const [weightInput, setWeightInput] = useState("");
+  const [answers, setAnswers] = useState<OnboardingAnswers>(() => ({
+    ...INITIAL_ANSWERS,
+    ...local?.initial,
+  }));
+  const [birthInput, setBirthInput] = useState(() =>
+    formatBirthInput(local?.initial?.birth_date ?? ""),
+  );
+  const [heightInput, setHeightInput] = useState(
+    local?.initial?.height_cm?.toString() ?? "",
+  );
+  const [weightInput, setWeightInput] = useState(
+    local?.initial?.weight_kg?.toString() ?? "",
+  );
   const [isGenerating, setIsGenerating] = useState(false);
   const [phraseIndex, setPhraseIndex] = useState(0);
   const advanceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -215,6 +233,15 @@ export function OnboardingWizard() {
   const handleSubmit = async () => {
     if (isGenerating) return;
     setIsGenerating(true);
+    if (local) {
+      try {
+        await local.save(answers);
+      } catch {
+        setIsGenerating(false);
+        toast.error("身体档案未保存，请重试");
+      }
+      return;
+    }
     try {
       // Persist identity + BodyState first. An unavailable LLM must not turn a
       // committed onboarding into a failed wizard or duplicate its writes.
@@ -254,13 +281,15 @@ export function OnboardingWizard() {
           aria-hidden="true"
           className="h-14 w-14 rounded-full border-4 border-[var(--ui-highlight)] border-t-[var(--ui-primary)] motion-safe:animate-spin"
         />
-        <h1 className="mt-6 text-xl font-bold">正在生成您的健康评估</h1>
+        <h1 className="mt-6 text-xl font-bold">
+          {local ? "正在保存身体档案" : "正在生成您的健康评估"}
+        </h1>
         <p
           role="status"
           aria-live="polite"
           className="mt-2 h-6 text-sm text-muted-foreground"
         >
-          {LOADING_PHRASES[phraseIndex]}
+          {local ? "仅保存本地资料" : LOADING_PHRASES[phraseIndex]}
         </p>
       </div>
     );
@@ -363,7 +392,7 @@ export function OnboardingWizard() {
       />
     );
   } else if (step.id === "upload") {
-    body = <UploadStep />;
+    body = local ? local.upload : <UploadStep />;
   }
 
   if (!single) {
@@ -387,6 +416,7 @@ export function OnboardingWizard() {
       subtitle={step.subtitle}
       onBack={goBack}
       footer={footer}
+      onClose={local?.onClose}
     >
       <div key={step.id}>{body}</div>
     </OnboardingLayout>

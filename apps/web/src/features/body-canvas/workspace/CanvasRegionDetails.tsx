@@ -25,6 +25,7 @@ export function CanvasRegionDetails({
   onUndo,
   onClear,
   onAsk,
+  recordsUnavailable,
   onOpenPerson,
 }: {
   primary: BodyRegionId | null;
@@ -44,7 +45,8 @@ export function CanvasRegionDetails({
   onRemoveRegion: (region: BodyRegionId) => void;
   onUndo: () => void;
   onClear: () => void;
-  onAsk: () => void;
+  onAsk?: () => void;
+  recordsUnavailable?: boolean;
   onOpenPerson: () => void;
 }) {
   if (!primary) return null;
@@ -92,7 +94,9 @@ export function CanvasRegionDetails({
             ))}
           </div>
           <div className="bc-region-facts">
-            {loading ? (
+            {recordsUnavailable ? (
+              <p>当前插件尚未接入区域记录明细，可在个人档案查看记录摘要。</p>
+            ) : loading ? (
               <p role="status">正在读取这个区域的记录…</p>
             ) : error && !hasBodyState ? (
               <p>暂时无法读取记录；这不代表这个区域没有问题。</p>
@@ -156,11 +160,13 @@ export function CanvasRegionDetails({
             >
               身体记录
             </button>
-            <button className="bc-button bc-region-ask" onClick={ask}>
-              {selection.regions.length > 1
-                ? "围绕选区提问"
-                : `围绕${getBodyRegionDefinition(primary).labels["zh-CN"]}提问`}
-            </button>
+            {ask && (
+              <button className="bc-button bc-region-ask" onClick={ask}>
+                {selection.regions.length > 1
+                  ? "围绕选区提问"
+                  : `围绕${getBodyRegionDefinition(primary).labels["zh-CN"]}提问`}
+              </button>
+            )}
           </div>
         </aside>
       )}
