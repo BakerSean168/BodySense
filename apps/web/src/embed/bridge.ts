@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { CreateEquipmentAssetRequest } from "@/generated/api/model/createEquipmentAssetRequest.zod";
-import { UpdateEquipmentAssetRequest } from "@/generated/api/model/updateEquipmentAssetRequest.zod";
-import type {
-  EquipmentAssetCreateInput,
-  EquipmentAssetUpdateInput,
+import {
+  parseEquipmentCreate,
+  parseEquipmentUpdate,
+  type EquipmentAssetCreateInput,
+  type EquipmentAssetUpdateInput,
 } from "@/features/profile/services/equipmentService";
 import type { BodyFactKind } from "@/features/body-canvas/model/bodyFactPresentation";
 
@@ -967,7 +967,7 @@ export class EmbedBridge {
     );
   }
   async createLocalEquipment(input: EquipmentAssetCreateInput) {
-    const fields = CreateEquipmentAssetRequest.parse(input);
+    const fields = parseEquipmentCreate(input);
     const result = await this.readProjection(
       LOCAL_ENTRIES,
       {
@@ -985,7 +985,7 @@ export class EmbedBridge {
     return result.asset;
   }
   async updateLocalEquipment(id: string, input: EquipmentAssetUpdateInput) {
-    const fields = UpdateEquipmentAssetRequest.parse(input);
+    const fields = parseEquipmentUpdate(input);
     const result = await this.readProjection(
       LOCAL_ENTRIES,
       {

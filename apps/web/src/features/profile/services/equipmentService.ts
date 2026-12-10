@@ -28,6 +28,12 @@ export interface EquipmentInventoryPort {
   update(id: string, input: EquipmentAssetUpdateInput): Promise<unknown>;
 }
 
+/** Validate both cloud and embedded inventory input at the owning adapter. */
+export const parseEquipmentCreate = (input: EquipmentAssetCreateInput) =>
+  CreateEquipmentAssetRequest.parse(input);
+export const parseEquipmentUpdate = (input: EquipmentAssetUpdateInput) =>
+  UpdateEquipmentAssetRequest.parse(input);
+
 export const equipmentKeys = {
   all: ["equipment"] as const,
 };
@@ -39,7 +45,7 @@ export const equipmentService = {
   create: (input: EquipmentAssetCreateInput): Promise<EquipmentAsset> =>
     withOpenApiError(() =>
       createEquipmentAsset(
-        CreateEquipmentAssetRequest.parse(input),
+        parseEquipmentCreate(input),
         undefined,
         openApiAuthFetch,
       ),
@@ -52,7 +58,7 @@ export const equipmentService = {
     withOpenApiError(() =>
       updateEquipmentAsset(
         id,
-        UpdateEquipmentAssetRequest.parse(input),
+        parseEquipmentUpdate(input),
         undefined,
         openApiAuthFetch,
       ),
