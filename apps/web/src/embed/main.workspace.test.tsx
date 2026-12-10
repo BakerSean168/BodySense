@@ -95,7 +95,9 @@ describe("BodySense embedded native workspace", () => {
     ).toHaveClass("bc-dock");
     expect(screen.queryByRole("button", { name: "对话" })).toBeNull();
     expect(screen.queryByRole("button", { name: "首页" })).toBeNull();
-    expect(bridge.readLocalProfile).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(bridge.readLocalProfile).toHaveBeenCalledTimes(1),
+    );
     expect(bridge.readTrainingPlan).not.toHaveBeenCalled();
     expect(bridge.readAssessment).not.toHaveBeenCalled();
   });
