@@ -12,19 +12,25 @@ function savedTheme(): ThemePreference {
 }
 
 /** Persisted canvas appearance is unrelated to window or scene state. */
-export function useCanvasAppearance() {
-  const [themePreference, setThemePreference] =
+export function useCanvasAppearance(hostMode?: "light" | "dark") {
+  const [localPreference, setLocalPreference] =
     useState<ThemePreference>(savedTheme);
   const systemDark = useMediaQuery("(prefers-color-scheme: dark)");
+  const themePreference = hostMode ?? localPreference;
   const dark =
     themePreference === "dark" || (themePreference === "system" && systemDark);
   useEffect(() => {
+    if (hostMode) return;
     try {
       localStorage.setItem("bodysense.canvas.theme", themePreference);
     } catch {
       /* Preferences never gate the workspace. */
     }
-  }, [themePreference]);
+  }, [themePreference, hostMode]);
 
-  return { themePreference, setThemePreference, dark };
+  return {
+    themePreference,
+    setThemePreference: hostMode ? () => undefined : setLocalPreference,
+    dark,
+  };
 }

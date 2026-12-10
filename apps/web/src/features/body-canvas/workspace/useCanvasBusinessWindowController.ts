@@ -73,7 +73,7 @@ export function useCanvasBusinessWindowController({
   const [personCategory, setPersonCategory] =
     useState<ProfileCategoryId>("records");
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(() =>
-    readSelectedPlanId(),
+    props.embedded ? null : readSelectedPlanId(),
   );
   const [selectedConditionId, setSelectedConditionId] = useState<string | null>(
     null,
@@ -121,13 +121,16 @@ export function useCanvasBusinessWindowController({
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(
     null,
   );
-  const chooseTrainingPlan = useCallback((planId: string) => {
-    setSelectedPlanId(planId);
-    setSelectedTemplateId(null);
-    writeSelectedPlanId(planId);
-  }, []);
+  const chooseTrainingPlan = useCallback(
+    (planId: string) => {
+      setSelectedPlanId(planId);
+      setSelectedTemplateId(null);
+      if (!props.embedded) writeSelectedPlanId(planId);
+    },
+    [props.embedded],
+  );
   const trainingActions = useTrainingPlanActions({
-    enabled: trainingOpen,
+    enabled: !props.embedded && trainingOpen,
     selectedPlanId,
     selectedTemplateId,
     onPlanAccepted: chooseTrainingPlan,
@@ -135,15 +138,21 @@ export function useCanvasBusinessWindowController({
   const trainingSelection = trainingActions.selection;
 
   const diagnosisActions = useDiagnosisActions({
-    enabled: !!props.workspace,
+    enabled: !props.embedded && !!props.workspace,
     safetyReview,
   });
   const diagnosisView = diagnosisActions.view;
 
-  const openWindow = useCallback((window: BusinessWindowId) => {
-    dispatchWindow({ type: "open", window });
-    setRegionListOpen(false);
-  }, []);
+  const openWindow = useCallback(
+    (window: BusinessWindowId) => {
+      // Chat is already provided by MemoFlow. Trainer requires a real execution
+      // contract; neither standalone-only window may open from embed shortcuts.
+      if (props.embedded && (window === "chat" || window === "trainer")) return;
+      dispatchWindow({ type: "open", window });
+      setRegionListOpen(false);
+    },
+    [props.embedded, setRegionListOpen],
+  );
   const closeWindow = useCallback((window: BusinessWindowId) => {
     dispatchWindow({ type: "close", window });
   }, []);
@@ -166,10 +175,16 @@ export function useCanvasBusinessWindowController({
   useEffect(() => {
     if (!diagnosisVisible) closeDiagnosisHistory();
   }, [diagnosisVisible, closeDiagnosisHistory]);
-  const toggleWindow = useCallback((window: BusinessWindowId) => {
-    dispatchWindow({ type: "toggle", window });
-    setRegionListOpen(false);
-  }, []);
+  const toggleWindow = useCallback(
+    (window: BusinessWindowId) => {
+      // Chat is already provided by MemoFlow. Trainer requires a real execution
+      // contract; neither standalone-only window may open from embed shortcuts.
+      if (props.embedded && (window === "chat" || window === "trainer")) return;
+      dispatchWindow({ type: "toggle", window });
+      setRegionListOpen(false);
+    },
+    [props.embedded, setRegionListOpen],
+  );
   /** Home chip: reopen the live session itself; nothing new is started. */
   const reopenTrainer = useCallback(
     (session: { sessionId: string; planId: string; templateId: string }) => {
@@ -192,10 +207,10 @@ export function useCanvasBusinessWindowController({
     if (trainingPlans.length === 0) return;
     setSelectedPlanId((current) => {
       const next = resolveSelectedPlanId(trainingPlans, current);
-      if (next !== current) writeSelectedPlanId(next);
+      if (next !== current && !props.embedded) writeSelectedPlanId(next);
       return next;
     });
-  }, [trainingPlans]);
+  }, [trainingPlans, props.embedded]);
 
   // Mirror the active window into the route and open a deep-linked window
   // once, without letting the route's echo reopen a window the user closed.

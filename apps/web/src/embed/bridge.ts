@@ -1,10 +1,18 @@
 import { z } from "zod";
+import { CreateEquipmentAssetRequest } from "@/generated/api/model/createEquipmentAssetRequest.zod";
+import { UpdateEquipmentAssetRequest } from "@/generated/api/model/updateEquipmentAssetRequest.zod";
+import type {
+  EquipmentAssetCreateInput,
+  EquipmentAssetUpdateInput,
+} from "@/features/profile/services/equipmentService";
+import type { BodyFactKind } from "@/features/body-canvas/model/bodyFactPresentation";
 
 const Context = z.object({
   locale: z.string().max(64).optional(),
   visible: z.boolean().default(true),
   theme: z
     .object({
+      mode: z.enum(["light", "dark"]).optional(),
       background: z.string().optional(),
       foreground: z.string().optional(),
       primary: z.string().optional(),
@@ -152,6 +160,120 @@ const BodySummaryProjection = z.object({
   }),
 });
 export type BodySummary = z.infer<typeof BodySummaryProjection>;
+const ProfileFields = z
+  .object({
+    nickname: z.string().max(64).optional(),
+    gender: z.enum(["male", "female", "other", ""]).optional(),
+    birthDate: z.string().optional(),
+    heightCm: z.number().finite().min(30).max(300).optional(),
+    weightKg: z.number().finite().min(1).max(600).optional(),
+    activity: z.string().max(1000).optional(),
+    sleep: z.string().max(1000).optional(),
+    exercise: z.string().max(1000).optional(),
+    nutrition: z.string().max(1000).optional(),
+    injuryHistory: z.string().max(1000).optional(),
+    substances: z.string().max(1000).optional(),
+    discomfortAreas: z
+      .array(
+        z.enum([
+          "neck",
+          "shoulder",
+          "upper_back",
+          "lower_back",
+          "hip",
+          "leg",
+          "arm_wrist",
+          "none",
+        ]),
+      )
+      .max(8)
+      .optional(),
+    timeZone: z.string().max(128).optional(),
+    unitPreference: z.enum(["", "metric", "imperial"]).optional(),
+  })
+  .strict();
+export type LocalProfileFields = z.infer<typeof ProfileFields>;
+const ProfileRecord = z.object({
+  id: z.string(),
+  kind: z.string(),
+  label: z.string(),
+  text: z.string(),
+  observedAt: z.string(),
+  occurrence: z.string().optional(),
+  revision: z.number().int().positive().optional(),
+  editable: z.boolean().optional(),
+});
+const ProfileProjection = z.object({
+  source: z.literal("bodysense.body/profile"),
+  asOf: z.string(),
+  revision: z.number().int().nonnegative(),
+  status: z.literal("available"),
+  data: z.object({
+    initialized: z.boolean(),
+    profile: ProfileFields.nullable(),
+    records: z.array(ProfileRecord).max(100),
+    equipment: z.array(ProfileRecord).max(100),
+    recordCount: z.number().int().nonnegative(),
+    habitCount: z.number().int().nonnegative(),
+    equipmentCount: z.number().int().nonnegative(),
+  }),
+});
+export type LocalProfileSnapshot = z.infer<typeof ProfileProjection>;
+
+const LocalEquipmentAsset = z.object({
+  id: z.uuid(),
+  display_name: z.string().min(1).max(80),
+  notes: z.string().max(240).nullable(),
+  access_kind: z.enum(["owned", "borrowed", "facility_access"]),
+  availability: z.enum(["available", "unavailable", "retired"]),
+  valid_from: z.string().nullable(),
+  valid_until: z.string().nullable(),
+  revision: z.number().int().positive(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+const LocalEquipmentList = z.object({
+  items: z.array(LocalEquipmentAsset).max(200),
+});
+const LocalEquipmentReceipt = z.object({ asset: LocalEquipmentAsset });
+const LocalRecordReceipt = z.object({ profile: ProfileProjection });
+const LocalAttachmentSchema = z.object({
+  id: z.uuid(),
+  file_type: z.enum(["report", "consultation_photo"]),
+  original_name: z.string().max(240),
+  mime_type: z.enum([
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+    "image/gif",
+    "application/pdf",
+  ]),
+  file_size: z
+    .number()
+    .int()
+    .positive()
+    .max(4 * 1024 * 1024),
+  created_at: z.string(),
+  revision: z.number().int().positive(),
+  ocr_status: z.string(),
+  analysis_status: z.string(),
+});
+export type LocalAttachment = z.infer<typeof LocalAttachmentSchema>;
+const LocalNoteSchema = z.object({
+  id: z.uuid(),
+  kind: z.enum(["memory", "hypothesis", "episode"]),
+  content: z.string().max(2000),
+  createdAt: z.string(),
+  revision: z.number().int().positive(),
+});
+export type LocalNote = z.infer<typeof LocalNoteSchema>;
+export type LocalNoteKind = LocalNote["kind"];
+export type LocalIdentityFields = Pick<
+  LocalProfileFields,
+  "gender" | "birthDate" | "timeZone" | "unitPreference"
+>;
+const LOCAL_ENTRIES = "plugin.bodysense.body.ui.profile.entries";
+
 // data is null with revision 0 when the kernel answers not_found; planStatus is
 // absent for assessments and present for training plans.
 const BodyDocumentProjection = z.object({
@@ -387,6 +509,17 @@ export const SelectionSnapshot = z
   })
   .strict();
 export type SelectionSnapshot = z.infer<typeof SelectionSnapshot>;
+export const HostProfileIdentity = z
+  .object({
+    displayName: z.string().max(128),
+    avatar: z
+      .string()
+      .startsWith("data:image/png;base64,")
+      .max(131072)
+      .nullable(),
+  })
+  .strict();
+export type HostProfileIdentity = z.infer<typeof HostProfileIdentity>;
 const HostContextResult = z
   .object({
     plugin: z
@@ -403,9 +536,35 @@ const HostContextResult = z
         .strict(),
     ),
     selection: SelectionSnapshot,
+    profileIdentity: HostProfileIdentity.optional(),
   })
   .strict();
 export type HostContextResult = z.infer<typeof HostContextResult>;
+const ThemeChanged = z
+  .object({
+    event: z.literal("themeChanged"),
+    session: SessionId,
+    theme: InitializeResult.shape.theme,
+  })
+  .strict();
+
+function hostTheme(
+  theme: z.infer<typeof InitializeResult.shape.theme>,
+): HostContext {
+  return {
+    visible: true,
+    theme: {
+      mode: theme.mode,
+      background: theme.color.background,
+      foreground: theme.color.foreground,
+      primary: theme.color.accent,
+      muted: theme.color.muted,
+      border: theme.color.border,
+      radius: theme.radius.md,
+    },
+  };
+}
+
 export const PLUGIN_UI_SELECTION_EVENT = "selectionChanged";
 
 // Stable codes cross the UI boundary; host error text never does.
@@ -525,6 +684,12 @@ export class EmbedBridge {
       this.disposed
     )
       return;
+    const changed = ThemeChanged.safeParse(event.data);
+    if (changed.success) {
+      if (this.initialized && changed.data.session === this.session)
+        this.onContext(hostTheme(changed.data.theme));
+      return;
+    }
     const selectionEvent = z
       .object({
         event: z.literal(PLUGIN_UI_SELECTION_EVENT),
@@ -630,17 +795,7 @@ export class EmbedBridge {
       version: result.data.plugin.version,
     };
     entry.resolve(undefined);
-    this.onContext({
-      visible: true,
-      theme: {
-        background: result.data.theme.color.background,
-        foreground: result.data.theme.color.foreground,
-        primary: result.data.theme.color.accent,
-        muted: result.data.theme.color.muted,
-        border: result.data.theme.color.border,
-        radius: result.data.theme.radius.md,
-      },
-    });
+    this.onContext(hostTheme(result.data.theme));
   }
   callCapability(capability: string, input: unknown): Promise<unknown> {
     if (this.disposed)
@@ -681,7 +836,9 @@ export class EmbedBridge {
   }
   // Requests hostContext so the host-owned selection arrives as a typed DTO.
   // Pushed selectionChanged events keep the cached snapshot fresh afterwards.
-  async readHostContext(): Promise<HostContextResult> {
+  async readHostContext(
+    includeProfileIdentity = false,
+  ): Promise<HostContextResult> {
     if (this.disposed) throw new BridgeError("bridge_disposed");
     const session = this.session;
     if (!this.initialized || !session)
@@ -694,7 +851,15 @@ export class EmbedBridge {
       }, 15000);
       this.pending.set(id, { method: "hostContext", resolve, reject, timer });
       window.parent.postMessage(
-        { protocol: 1, session, id, method: "hostContext", params: {} },
+        {
+          protocol: 1,
+          session,
+          id,
+          method: "hostContext",
+          params: includeProfileIdentity
+            ? { includeProfileIdentity: true }
+            : {},
+        },
         "*",
       );
     });
@@ -770,6 +935,243 @@ export class EmbedBridge {
       ContextWriteProjection,
     );
   }
+  readLocalProfile(): Promise<LocalProfileSnapshot> {
+    return this.readProjection(
+      "plugin.bodysense.body.ui.profile.get",
+      {},
+      ProfileProjection,
+    );
+  }
+  saveLocalProfile(
+    expectedRevision: number,
+    profile: LocalProfileFields,
+  ): Promise<LocalProfileSnapshot> {
+    const parsed = ProfileFields.safeParse(profile);
+    if (
+      !parsed.success ||
+      !Number.isSafeInteger(expectedRevision) ||
+      expectedRevision < 0
+    )
+      return Promise.reject(new BridgeError("invalid_input"));
+    return this.readProjection(
+      "plugin.bodysense.body.ui.profile.save",
+      { expectedRevision, profile: parsed.data },
+      ProfileProjection,
+    );
+  }
+  listLocalEquipment() {
+    return this.readProjection(
+      LOCAL_ENTRIES,
+      { operation: "equipment.list" },
+      LocalEquipmentList,
+    );
+  }
+  async createLocalEquipment(input: EquipmentAssetCreateInput) {
+    const fields = CreateEquipmentAssetRequest.parse(input);
+    const result = await this.readProjection(
+      LOCAL_ENTRIES,
+      {
+        operation: "equipment.create",
+        idempotencyKey: fields.idempotency_key,
+        displayName: fields.display_name,
+        notes: fields.notes ?? undefined,
+        accessKind: fields.access_kind,
+        availability: fields.availability,
+        validFrom: fields.valid_from ?? undefined,
+        validUntil: fields.valid_until ?? undefined,
+      },
+      LocalEquipmentReceipt,
+    );
+    return result.asset;
+  }
+  async updateLocalEquipment(id: string, input: EquipmentAssetUpdateInput) {
+    const fields = UpdateEquipmentAssetRequest.parse(input);
+    const result = await this.readProjection(
+      LOCAL_ENTRIES,
+      {
+        operation: "equipment.update",
+        id: z.uuid().parse(id),
+        expectedRevision: fields.expected_revision,
+        displayName: fields.display_name,
+        notes: fields.notes ?? undefined,
+        accessKind: fields.access_kind,
+        availability: fields.availability,
+        validFrom: fields.valid_from ?? undefined,
+        validUntil: fields.valid_until ?? undefined,
+      },
+      LocalEquipmentReceipt,
+    );
+    return result.asset;
+  }
+  async addLocalRecord(input: {
+    idempotencyKey: string;
+    kind: BodyFactKind;
+    statement: string;
+    occurrence: string;
+  }) {
+    const fields = z
+      .object({
+        idempotencyKey: z.string().min(1).max(128),
+        kind: z.enum([
+          "symptom",
+          "health_history",
+          "activity",
+          "lifestyle",
+          "training_feedback",
+        ]),
+        statement: z.string().trim().min(1).max(2000),
+        occurrence: z.string().max(500),
+      })
+      .parse(input);
+    const result = await this.readProjection(
+      LOCAL_ENTRIES,
+      { operation: "record.add", ...fields },
+      LocalRecordReceipt,
+    );
+    return result.profile;
+  }
+  async saveLocalIdentity(
+    expectedRevision: number,
+    identity: LocalIdentityFields,
+  ) {
+    const fields = ProfileFields.pick({
+      gender: true,
+      birthDate: true,
+      timeZone: true,
+      unitPreference: true,
+    }).parse(identity);
+    const result = await this.readProjection(
+      LOCAL_ENTRIES,
+      { operation: "identity.save", expectedRevision, identity: fields },
+      LocalRecordReceipt,
+    );
+    return result.profile;
+  }
+  async changeLocalRecord(
+    input: {
+      id: string;
+      expectedRevision: number;
+      statement?: string;
+      occurrence?: string;
+    },
+    remove = false,
+  ) {
+    const result = await this.readProjection(
+      LOCAL_ENTRIES,
+      { operation: remove ? "record.delete" : "record.update", ...input },
+      LocalRecordReceipt,
+    );
+    return result.profile;
+  }
+  async listLocalAttachments(category: "media" | "reports") {
+    return (
+      await this.readProjection(
+        LOCAL_ENTRIES,
+        { operation: "attachment.list", category },
+        z.object({ attachments: z.array(LocalAttachmentSchema).max(200) }),
+      )
+    ).attachments;
+  }
+  async addLocalAttachment(
+    category: "media" | "reports",
+    file: File,
+    idempotencyKey: string,
+  ) {
+    if (file.size < 1 || file.size > 4 * 1024 * 1024)
+      throw new Error("单个文件不能超过 4 MB");
+    if (
+      ![
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "image/gif",
+        ...(category === "reports" ? ["application/pdf"] : []),
+      ].includes(file.type)
+    )
+      throw new Error("不支持此文件格式");
+    const contentBase64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () =>
+        resolve(String(reader.result).split(",", 2)[1] ?? "");
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    return (
+      await this.readProjection(
+        LOCAL_ENTRIES,
+        {
+          operation: "attachment.add",
+          category,
+          fileName: file.name,
+          mimeType: file.type,
+          contentBase64,
+          idempotencyKey,
+        },
+        z.object({ attachment: LocalAttachmentSchema }),
+      )
+    ).attachment;
+  }
+  async readLocalAttachment(id: string) {
+    return (
+      await this.readProjection(
+        LOCAL_ENTRIES,
+        { operation: "attachment.get", id },
+        z.object({ contentBase64: z.string().max(5592410) }),
+      )
+    ).contentBase64;
+  }
+  async removeLocalAttachment(item: LocalAttachment) {
+    await this.readProjection(
+      LOCAL_ENTRIES,
+      {
+        operation: "attachment.delete",
+        id: item.id,
+        expectedRevision: item.revision,
+      },
+      z.object({}),
+    );
+  }
+  async listLocalNotes(kind: LocalNoteKind) {
+    return (
+      await this.readProjection(
+        LOCAL_ENTRIES,
+        { operation: "note.list", kind },
+        z.object({ notes: z.array(LocalNoteSchema).max(500) }),
+      )
+    ).notes;
+  }
+  async saveLocalNote(
+    kind: LocalNoteKind,
+    statement: string,
+    idempotencyKey: string,
+    item?: LocalNote,
+  ) {
+    await this.readProjection(
+      LOCAL_ENTRIES,
+      item
+        ? {
+            operation: "note.update",
+            kind,
+            id: item.id,
+            expectedRevision: item.revision,
+            statement,
+          }
+        : { operation: "note.add", kind, statement, idempotencyKey },
+      z.object({}),
+    );
+  }
+  async removeLocalNote(item: LocalNote) {
+    await this.readProjection(
+      LOCAL_ENTRIES,
+      {
+        operation: "note.delete",
+        kind: item.kind,
+        id: item.id,
+        expectedRevision: item.revision,
+      },
+      z.object({}),
+    );
+  }
   readBodySummary(): Promise<BodySummary> {
     return this.readProjection(
       "plugin.bodysense.body.summary",
@@ -838,7 +1240,14 @@ export class EmbedBridge {
 }
 
 export function applyTheme(context: HostContext) {
-  document.documentElement.lang = context.locale ?? "zh-CN";
+  const root = document.documentElement;
+  root.lang = context.locale ?? "zh-CN";
+  const mode = context.theme.mode ?? "light";
+  root.classList.toggle("dark", mode === "dark");
+  root.dataset.bodysenseHostTheme = mode;
+  root.style.colorScheme = mode;
+  // The host chooses the mode; BodySense owns its complete paired color palette.
+  // In particular, host muted is a foreground token, not BodySense's muted surface.
   for (const key of [
     "background",
     "foreground",
@@ -846,15 +1255,6 @@ export function applyTheme(context: HostContext) {
     "muted",
     "border",
     "radius",
-  ] as const) {
-    const value = context.theme[key];
-    if (
-      value &&
-      value.length < 100 &&
-      !/[;{}\\]|url|expression|var\(/i.test(value) &&
-      CSS.supports(key === "radius" ? "border-radius" : "color", value)
-    ) {
-      document.documentElement.style.setProperty(`--${key}`, value);
-    } else document.documentElement.style.removeProperty(`--${key}`);
-  }
+  ])
+    root.style.removeProperty(`--${key}`);
 }

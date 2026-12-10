@@ -390,6 +390,33 @@ export function CanvasBusinessWindows({
     ) : null;
   };
 
+  // The same native host wraps embedded read/confirm surfaces, but standalone
+  // account selectors, API actions and chat controls must not leak across hosts.
+  if (props.embedded) {
+    return (
+      <div className="bc-business-layer">
+        {mountedWindows
+          .filter((window) => window !== "chat" && window !== "trainer")
+          .map((window) => (
+            <BusinessWindowHost
+              key={window}
+              windowId={window}
+              mobile={mobile}
+              minimized={activeWindow !== window}
+              stackIndex={businessWindowStackIndex(windows, window)}
+              isActive={activeWindow === window}
+              onClose={() => closeWindow(window)}
+              headerLeft={props.embedded?.renderHeader?.(window)}
+              headerActions={props.embedded?.renderActions?.(window)}
+              hideTitle={Boolean(props.embedded?.renderHeader?.(window))}
+            >
+              {props.embedded?.renderWindow(window)}
+            </BusinessWindowHost>
+          ))}
+      </div>
+    );
+  }
+
   // The reducer keeps closed and minimized windows mounted for draft continuity.
   return (
     <div className="bc-business-layer">

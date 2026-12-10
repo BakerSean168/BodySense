@@ -13,6 +13,7 @@ import {
 import { formatMediaDate } from "../../../model/personMedia";
 
 const EXTRACTION_LABELS: Record<string, { label: string; tone: string }> = {
+  not_requested: { label: "未识别", tone: "neutral" },
   pending: { label: "等待", tone: "neutral" },
   processing: { label: "处理中", tone: "warning" },
   completed: { label: "完成", tone: "keep" },
@@ -33,9 +34,11 @@ function fileExtension(upload: ProfileUploadLike): string {
 export function ReportCard({
   upload,
   onDelete,
+  onOpen,
 }: {
   upload: ProfileUploadLike;
   onDelete: () => void;
+  onOpen?: () => void;
 }) {
   const sourceGone = upload.source_availability === "source_unavailable";
   const extraction = EXTRACTION_LABELS[upload.ocr_status] ?? {
@@ -49,7 +52,13 @@ export function ReportCard({
           <FileText size={20} />
         </span>
         <span className="bc-person-report-text">
-          <strong>{upload.original_name}</strong>
+          {onOpen ? (
+            <button type="button" className="bc-text-button" onClick={onOpen}>
+              {upload.original_name}
+            </button>
+          ) : (
+            <strong>{upload.original_name}</strong>
+          )}
           <span>
             {fileExtension(upload)} ·{" "}
             {sourceGone

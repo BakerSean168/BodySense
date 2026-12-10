@@ -9,7 +9,7 @@ import {
   rm,
   stat,
 } from "node:fs/promises";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 
@@ -159,7 +159,7 @@ async function fetchWithRetry(url, attempts = 3) {
 
 async function downloadFile(file, outputRoot) {
   const destination = resolve(outputRoot, file.path);
-  const expectedPrefix = `${resolve(outputRoot)}/`;
+  const expectedPrefix = `${resolve(outputRoot)}${sep}`;
   assert(
     destination.startsWith(expectedPrefix),
     `destination escapes release root: ${file.path}`,
@@ -219,6 +219,43 @@ async function copyRedistributionNotices(outputRoot) {
     await mkdir(dirname(destination), { recursive: true });
     await copyFile(source, destination);
   }
+}
+
+/** The canvas needs only the regional shell and skeletal layer. Keep the upstream
+ * catalog and attribution byte-for-byte; use the same pinned SHA-256 downloader. */
+export async function stageCanvasAtlas({ manifest, outputRoot }) {
+  const paths = new Set([
+    manifest.catalogPath,
+    "ATTRIBUTION.txt",
+    `models/z-anatomy-${manifest.atlas.version}-regional-anatomy.glb`,
+    `models/z-anatomy-${manifest.atlas.version}-skeletal.glb`,
+    `releases/${manifest.atlas.version}/regional-anatomy.metadata.json`,
+    `releases/${manifest.atlas.version}/skeletal.metadata.json`,
+  ]);
+  const files = manifest.files.filter((file) => paths.has(file.path));
+  assert(files.length === paths.size, "canvas atlas inventory incomplete");
+  await Promise.all(
+    files.map(async (file) => {
+      const target = join(outputRoot, file.path);
+      const info = await stat(target).catch(() => null);
+      if (
+        info?.isFile() &&
+        info.size === file.bytes &&
+        (await sha256File(target)) === file.sha256
+      )
+        return;
+      // BodySense already mirrors this immutable release on its static CDN.
+      // A mirror is only a transport: the checked-in upstream digest is authoritative.
+      const mirror = `https://assets.bakersean.top/anatomy/vanatome/${manifest.atlas.version}/${file.path}`;
+      try {
+        await downloadFile({ ...file, sourceUrl: mirror }, outputRoot);
+      } catch {
+        await downloadFile(file, outputRoot);
+      }
+    }),
+  );
+  await copyRedistributionNotices(outputRoot);
+  console.log(`CANVAS_ATLAS_VERIFIED=${files.length}`);
 }
 
 export async function syncRelease({

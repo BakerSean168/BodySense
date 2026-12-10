@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { LoaderCircle } from "lucide-react";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { BodyFactRecords } from "../../components/BodyFactRecords";
@@ -33,6 +33,40 @@ import type { PersonWindowProps } from "./types";
  *   `addOpen`; empty states carry no add buttons. Equipment grows naturally
  *   (Desktop 4 columns, Mobile 2 columns) with no fixed slot count.
  */
+export function PersonWindowFrame({
+  children,
+  overlay,
+  mobile,
+  category = "records",
+  label = "身体记录",
+}: {
+  children: ReactNode;
+  overlay?: ReactNode;
+  mobile?: boolean;
+  category?: ProfileCategoryId;
+  label?: string;
+}) {
+  return (
+    <section
+      className="bc-person"
+      aria-label="个人档案"
+      data-testid="person-window"
+      data-mobile={mobile ? "true" : "false"}
+    >
+      {overlay}
+      <div
+        className="bc-person-body"
+        tabIndex={0}
+        role="region"
+        aria-label={label}
+        data-category={category}
+      >
+        {children}
+      </div>
+    </section>
+  );
+}
+
 export function PersonWindow({
   canEdit,
   onOpenRecords,
@@ -66,75 +100,67 @@ export function PersonWindow({
   }, [category]);
 
   return (
-    <section
-      className="bc-person"
-      aria-label="个人档案"
-      data-testid="person-window"
-      data-mobile={mobile ? "true" : "false"}
+    <PersonWindowFrame
+      mobile={mobile}
+      category={category}
+      label={meta.regionLabel}
+      overlay={
+        infoOpen ? (
+          <PersonIdentityPopover
+            onClose={() => setInfoOpen(false)}
+            onOpenRecords={onOpenRecords}
+          />
+        ) : null
+      }
     >
-      {infoOpen ? (
-        <PersonIdentityPopover
-          onClose={() => setInfoOpen(false)}
-          onOpenRecords={onOpenRecords}
+      {category === "records" ? (
+        <PersonRecordsView
+          canEdit={canEdit}
+          addOpen={addOpen}
+          onAddOpenChange={onAddOpenChange}
+          onAddLabelChange={onAddLabelChange}
+        />
+      ) : category === "habits" ? (
+        <BodyFactRecords
+          habitsOnly
+          canEdit={canEdit}
+          addOpen={addOpen}
+          onAddOpenChange={onAddOpenChange}
+        />
+      ) : category === "equipment" ? (
+        <EquipmentCategory
+          canEdit={canEdit}
+          addOpen={addOpen}
+          onAddOpenChange={onAddOpenChange}
+        />
+      ) : category === "memory" ? (
+        <EpisodicNotesCategory />
+      ) : data.loading ? (
+        <p role="status" className="bc-person-loading">
+          <LoaderCircle size={16} className="animate-spin" />
+          正在读取档案
+        </p>
+      ) : data.error ? (
+        <PersonDataError
+          message={data.error}
+          onRetry={() => void data.retry()}
+        />
+      ) : category === "media" ? (
+        <UploadsCategory
+          uploads={data.uploads}
+          category="media"
+          mobile={mobile}
+          addOpen={addOpen}
+          onAddOpenChange={onAddOpenChange}
+        />
+      ) : category === "reports" ? (
+        <UploadsCategory
+          uploads={data.uploads}
+          category="reports"
+          addOpen={addOpen}
+          onAddOpenChange={onAddOpenChange}
         />
       ) : null}
-
-      <div
-        className="bc-person-body"
-        tabIndex={0}
-        role="region"
-        aria-label={meta.regionLabel}
-        data-category={category}
-      >
-        {category === "records" ? (
-          <PersonRecordsView
-            canEdit={canEdit}
-            addOpen={addOpen}
-            onAddOpenChange={onAddOpenChange}
-            onAddLabelChange={onAddLabelChange}
-          />
-        ) : category === "habits" ? (
-          <BodyFactRecords
-            habitsOnly
-            canEdit={canEdit}
-            addOpen={addOpen}
-            onAddOpenChange={onAddOpenChange}
-          />
-        ) : category === "equipment" ? (
-          <EquipmentCategory
-            canEdit={canEdit}
-            addOpen={addOpen}
-            onAddOpenChange={onAddOpenChange}
-          />
-        ) : category === "memory" ? (
-          <EpisodicNotesCategory />
-        ) : data.loading ? (
-          <p role="status" className="bc-person-loading">
-            <LoaderCircle size={16} className="animate-spin" />
-            正在读取档案
-          </p>
-        ) : data.error ? (
-          <PersonDataError
-            message={data.error}
-            onRetry={() => void data.retry()}
-          />
-        ) : category === "media" ? (
-          <UploadsCategory
-            uploads={data.uploads}
-            category="media"
-            mobile={mobile}
-            addOpen={addOpen}
-            onAddOpenChange={onAddOpenChange}
-          />
-        ) : category === "reports" ? (
-          <UploadsCategory
-            uploads={data.uploads}
-            category="reports"
-            addOpen={addOpen}
-            onAddOpenChange={onAddOpenChange}
-          />
-        ) : null}
-      </div>
-    </section>
+    </PersonWindowFrame>
   );
 }

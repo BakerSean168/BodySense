@@ -6,6 +6,11 @@ import {
   recordedClock,
 } from "../model/personRecordsTimeline";
 
+type RecordListRow = Pick<
+  BodyFactRecordViewModel,
+  "id" | "label" | "statement" | "occurrence" | "recordedAt" | "isCorrection"
+>;
+
 /** Render the existing projection; grouping and display clocks stay in model/. */
 export function BodyFactRecordList({
   rows,
@@ -13,12 +18,14 @@ export function BodyFactRecordList({
   displayZone,
   now: clock,
   onSelect,
+  rowMeta,
 }: {
-  rows: readonly BodyFactRecordViewModel[];
+  rows: readonly RecordListRow[];
   habitsOnly: boolean;
   displayZone: string;
   now: Date;
-  onSelect: (id: string) => void;
+  onSelect?: (id: string) => void;
+  rowMeta?: (row: RecordListRow) => string;
 }) {
   const occurrenceLine = (occurrence: string, recordedAt: string) =>
     `发生：${occurrence} · 记录 ${
@@ -26,42 +33,62 @@ export function BodyFactRecordList({
         ? (formatInstantInZone(recordedAt, displayZone) ?? "记录时间未知")
         : recordedClock(recordedAt, displayZone)
     }`;
-  const row = ({
-    id,
-    label,
-    statement: statementText,
-    occurrence,
-    recordedAt,
-    isCorrection,
-  }: BodyFactRecordViewModel) => (
-    <li key={id}>
-      <button
-        type="button"
-        className="bc-person-row"
-        data-habit={habitsOnly ? "true" : undefined}
-        aria-label={`查看记录：${statementText}`}
-        onClick={() => onSelect(id)}
-      >
+  const row = (item: RecordListRow) => {
+    const {
+      id,
+      label,
+      statement: statementText,
+      occurrence,
+      recordedAt,
+      isCorrection,
+    } = item;
+    const content = (
+      <>
         {habitsOnly ? null : (
           <span className="bc-person-row-kind">{label}</span>
         )}
         <span className="bc-person-row-main">
           <span className="bc-record-statement">{statementText}</span>
           <span className="bc-person-row-meta">
-            {occurrenceLine(occurrence, recordedAt)}
+            {rowMeta?.(item) ?? occurrenceLine(occurrence, recordedAt)}
           </span>
         </span>
         {isCorrection ? (
           <span className="bc-person-chip">更正后的陈述</span>
         ) : null}
-        <ChevronRight
-          size={17}
-          className="bc-person-row-chevron"
-          aria-hidden="true"
-        />
-      </button>
-    </li>
-  );
+        {onSelect ? (
+          <ChevronRight
+            size={17}
+            className="bc-person-row-chevron"
+            aria-hidden="true"
+          />
+        ) : null}
+      </>
+    );
+    return (
+      <li key={id}>
+        {onSelect ? (
+          <button
+            type="button"
+            className="bc-person-row"
+            data-habit={habitsOnly ? "true" : undefined}
+            aria-label={`查看记录：${statementText}`}
+            onClick={() => onSelect(id)}
+          >
+            {content}
+          </button>
+        ) : (
+          <div
+            className="bc-person-row"
+            data-static="true"
+            data-habit={habitsOnly ? "true" : undefined}
+          >
+            {content}
+          </div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <>

@@ -11,6 +11,7 @@ export function BodyFactRecordsAddDialog({
   when,
   saving,
   blocked,
+  sandboxed = false,
   saveError,
   dialogClassName,
   onKindChange,
@@ -27,6 +28,7 @@ export function BodyFactRecordsAddDialog({
   when: string;
   saving: boolean;
   blocked: boolean;
+  sandboxed?: boolean;
   saveError: string | null;
   dialogClassName: string;
   onKindChange: (kind: FactKind) => void;
@@ -49,6 +51,7 @@ export function BodyFactRecordsAddDialog({
           {habitsOnly ? "补充生活习惯" : "补充记录"}
         </DialogTitle>
         <BodyFactRecordForm
+          sandboxed={sandboxed}
           habitsOnly={habitsOnly}
           kind={kind}
           statement={statement}

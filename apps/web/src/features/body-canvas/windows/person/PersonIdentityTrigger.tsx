@@ -45,11 +45,20 @@ export function PersonIdentityTrigger({
         }
         data-identity-open={open ? "true" : undefined}
         data-name-source={display.source}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          if (!open) onToggle();
+        }}
       >
         {/* Penpot Person header: the BodySense figure avatar (exported from the
             board) and the nickname with the gold dantian dot. */}
         <span className="bc-person-avatar" aria-hidden="true">
-          <img src={personAvatar} alt="" width={32} height={32} />
+          <img
+            src={identity.avatar || personAvatar}
+            alt=""
+            width={32}
+            height={32}
+          />
         </span>
         <span className="bc-person-name">{display.name}</span>
         <span className="bc-person-dantian" aria-hidden="true" />

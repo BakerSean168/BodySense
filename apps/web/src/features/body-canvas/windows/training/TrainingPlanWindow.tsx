@@ -17,6 +17,61 @@ import { Chip, Banner } from "./TrainingPrimitives";
 import { PlanScene } from "./TrainingPlanScene";
 import { ProposalScene } from "./TrainingProposalScene";
 
+export function TrainingEmptyScene({
+  onOpenChat,
+  description,
+}: {
+  onOpenChat?: () => void;
+  description?: string;
+}) {
+  return (
+    <div className="bc-dx-outcome bc-tp-empty" data-testid="training-empty">
+      <EmptyState
+        size="lg"
+        className="py-0"
+        icon={<TrainingIcon size={24} />}
+        title="还没有训练计划"
+        description={description}
+        action={
+          onOpenChat ? (
+            <button
+              type="button"
+              className="bc-dx-tonal bc-tp-chat"
+              onClick={onOpenChat}
+            >
+              去对话
+            </button>
+          ) : undefined
+        }
+      />
+    </div>
+  );
+}
+
+export function TrainingWindowFrame({
+  children,
+  footer,
+  scene,
+}: {
+  children: ReactNode;
+  footer?: ReactNode;
+  scene?: string;
+}) {
+  return (
+    <section
+      className="bc-business-window-body bc-dx bc-tp"
+      aria-label="训练计划"
+      data-testid="training-window"
+      data-scene={scene}
+    >
+      <div className="bc-window-body" role="region" aria-label="当前计划内容">
+        {children}
+      </div>
+      {footer}
+    </section>
+  );
+}
+
 export function TrainingPlanWindow({
   state,
   partialError = null,
@@ -63,25 +118,7 @@ export function TrainingPlanWindow({
       );
       break;
     case "empty":
-      body = (
-        <div className="bc-dx-outcome bc-tp-empty" data-testid="training-empty">
-          <EmptyState
-            size="lg"
-            className="py-0"
-            icon={<TrainingIcon size={24} />}
-            title="还没有训练计划"
-            action={
-              <button
-                type="button"
-                className="bc-dx-tonal bc-tp-chat"
-                onClick={controls.onOpenChat}
-              >
-                去对话
-              </button>
-            }
-          />
-        </div>
-      );
+      body = <TrainingEmptyScene onOpenChat={controls.onOpenChat} />;
       break;
     case "proposal":
     case "expired": {
@@ -207,30 +244,22 @@ export function TrainingPlanWindow({
   }
 
   return (
-    <section
-      className="bc-business-window-body bc-dx bc-tp"
-      aria-label="训练计划"
-      data-testid="training-window"
-      data-scene={view.scene}
-    >
-      <div className="bc-window-body" role="region" aria-label="当前计划内容">
-        {partialError ? (
-          <Banner tone="bad" icon={<X size={16} />} role="alert">
-            {partialError}
-            {controls.onRetry ? (
-              <button
-                type="button"
-                className="bc-text-button"
-                onClick={controls.onRetry}
-              >
-                重新读取
-              </button>
-            ) : null}
-          </Banner>
-        ) : null}
-        {body}
-      </div>
-      {footer}
-    </section>
+    <TrainingWindowFrame scene={view.scene} footer={footer}>
+      {partialError ? (
+        <Banner tone="bad" icon={<X size={16} />} role="alert">
+          {partialError}
+          {controls.onRetry ? (
+            <button
+              type="button"
+              className="bc-text-button"
+              onClick={controls.onRetry}
+            >
+              重新读取
+            </button>
+          ) : null}
+        </Banner>
+      ) : null}
+      {body}
+    </TrainingWindowFrame>
   );
 }

@@ -12,6 +12,8 @@ export function PersonFormDialog({
   onOpenChange,
   title,
   submitLabel,
+  cancelLabel = "取消",
+  sandboxed = false,
   submitting,
   canSubmit,
   error,
@@ -22,6 +24,8 @@ export function PersonFormDialog({
   onOpenChange: (open: boolean) => void;
   title: string;
   submitLabel: string;
+  cancelLabel?: string;
+  sandboxed?: boolean;
   submitting: boolean;
   canSubmit: boolean;
   error?: string | null;
@@ -47,6 +51,22 @@ export function PersonFormDialog({
           <DialogTitle className="bc-account-dialog-title">{title}</DialogTitle>
           <form
             className="bc-form-dialog-body"
+            onKeyDown={(event) => {
+              if (
+                sandboxed &&
+                event.key === "Enter" &&
+                !event.nativeEvent.isComposing &&
+                event.target instanceof HTMLInputElement
+              ) {
+                event.preventDefault();
+                if (
+                  canSubmit &&
+                  !submitting &&
+                  event.currentTarget.reportValidity()
+                )
+                  onSubmit();
+              }
+            }}
             onSubmit={(event) => {
               event.preventDefault();
               if (canSubmit && !submitting) onSubmit();
@@ -65,10 +85,24 @@ export function PersonFormDialog({
                 disabled={submitting}
                 onClick={() => onOpenChange(false)}
               >
-                取消
+                {cancelLabel}
               </button>
               <button
-                type="submit"
+                type={sandboxed ? "button" : "submit"}
+                onClick={
+                  sandboxed
+                    ? (event) => {
+                        // An opaque plugin iframe blocks native form submission before submit fires.
+                        // Keep the sandbox intact and send only through the explicit UI callback.
+                        if (
+                          canSubmit &&
+                          !submitting &&
+                          event.currentTarget.form?.reportValidity()
+                        )
+                          onSubmit();
+                      }
+                    : undefined
+                }
                 className="bc-button bc-primary"
                 disabled={!canSubmit || submitting}
               >

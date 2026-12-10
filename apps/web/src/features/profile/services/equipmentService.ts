@@ -20,6 +20,14 @@ export type EquipmentAssetUpdateInput = Parameters<
   typeof updateEquipmentAsset
 >[1];
 
+/** The native inventory does not require a cloud identity in local workspaces. */
+export type EquipmentInventoryAsset = Omit<EquipmentAsset, "user_id">;
+export interface EquipmentInventoryPort {
+  list(): Promise<{ items: EquipmentInventoryAsset[] }>;
+  create(input: EquipmentAssetCreateInput): Promise<unknown>;
+  update(id: string, input: EquipmentAssetUpdateInput): Promise<unknown>;
+}
+
 export const equipmentKeys = {
   all: ["equipment"] as const,
 };
@@ -53,7 +61,7 @@ export const equipmentService = {
 
 /** The update body that keeps every field and changes only availability. */
 export function availabilityChange(
-  asset: EquipmentAsset,
+  asset: EquipmentInventoryAsset,
   availability: EquipmentAssetUpdateInput["availability"],
 ): EquipmentAssetUpdateInput {
   return {

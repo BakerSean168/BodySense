@@ -12,6 +12,7 @@ import {
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
+import { loadManifest, stageCanvasAtlas } from "../anatomy/atlas-release.mjs";
 
 const manifest = JSON.parse(await readFile("manifest.json", "utf8"));
 const tag = process.argv[2];
@@ -38,6 +39,23 @@ try {
     await mkdir(dir, { recursive: true });
     await cp(path.join("apps/web/public/anatomy", name), path.join(dir, name));
   }
+  const atlasRoot = path.join(staging, "ui", "assets", "anatomy");
+  await mkdir(atlasRoot, { recursive: true });
+  await cp(
+    "apps/web/public/anatomy/z-anatomy-muscles-v1.glb",
+    path.join(atlasRoot, "z-anatomy-muscles-v1.glb"),
+  );
+  await cp(
+    "apps/web/public/anatomy/z-anatomy-muscles-v1.ATTRIBUTION.txt",
+    path.join(atlasRoot, "z-anatomy-muscles-v1.ATTRIBUTION.txt"),
+  );
+  const { manifest: atlasManifest } = await loadManifest("1.4.0");
+  const atlasCache = path.resolve(
+    process.env.BODYSENSE_CANVAS_ATLAS_CACHE ??
+      "dist/plugin/canvas-atlas-1.4.0",
+  );
+  await stageCanvasAtlas({ manifest: atlasManifest, outputRoot: atlasCache });
+  await cp(atlasCache, path.join(atlasRoot, "vanatome"), { recursive: true });
   for (const platform of ["linux", "darwin", "windows"]) {
     for (const arch of ["amd64", "arm64"]) {
       const dir = path.join(staging, "bin", `${platform}-${arch}`);

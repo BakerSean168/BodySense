@@ -58,7 +58,9 @@ export type { BodyCanvasWorkspaceProps } from "../workspace/BodyCanvasWorkspace.
 export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
   const mobile = useMediaQuery("(max-width: 760px)");
-  const { themePreference, setThemePreference, dark } = useCanvasAppearance();
+  const { themePreference, setThemePreference, dark } = useCanvasAppearance(
+    props.hostThemeMode,
+  );
   const [tool, setTool] = useState<CanvasTool>("orbit");
   const [canvasOverlay, setCanvasOverlay] = useState<"help" | null>(null);
   // 精细解剖 (L) acts on the Home body: a layer panel beside the tool rail.
@@ -145,6 +147,7 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
   // Playback is a background behaviour: any open window pauses it.
   const effectivePlaying = playing && !safetyReview && !activeWindow;
   const ask = useCallback(() => {
+    if (!props.onAskContext) return;
     setPlaying(false);
     props.onAskContext(
       buildCanvasContext(
@@ -265,6 +268,7 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
     <main
       className={`${themeClass} bc-workspace`}
       data-testid="body-canvas-workspace"
+      data-embedded={props.embedded ? "true" : undefined}
     >
       {/* Penpot Home has no app bar: the account menu, Settings and Logout
           live in the Person window header. The page heading stays for AT. */}
@@ -408,7 +412,8 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
           onRemoveRegion={removeRegion}
           onUndo={undo}
           onClear={clear}
-          onAsk={ask}
+          onAsk={props.onAskContext ? ask : undefined}
+          recordsUnavailable={Boolean(props.embedded && !props.bodyState)}
           onOpenPerson={() => openWindow("person")}
         />
         <CanvasPlaybackControls
@@ -425,7 +430,7 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
             setPhase(next);
             setSeek((value) => ({ phase: next, revision: value.revision + 1 }));
           }}
-          onAsk={ask}
+          onAsk={props.onAskContext ? ask : undefined}
         />
         <CanvasBusinessWindows
           props={props}
@@ -447,6 +452,7 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
           activeWindow={activeWindow}
           confirmedDiagnosisCount={diagnosisView.confirmed.length}
           onToggle={toggleWindow}
+          hideChat={Boolean(props.embedded)}
         />
       </section>
 
@@ -458,6 +464,7 @@ export function BodyCanvasWorkspace(props: BodyCanvasWorkspaceProps) {
         themePreference={themePreference}
         onThemePreferenceChange={setThemePreference}
         themeClass={themeClass}
+        embedded={Boolean(props.embedded)}
       />
     </main>
   );

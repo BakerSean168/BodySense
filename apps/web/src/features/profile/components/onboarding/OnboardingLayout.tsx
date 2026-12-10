@@ -14,6 +14,7 @@ interface OnboardingLayoutProps {
   title: string;
   subtitle?: string;
   onBack: () => void;
+  onClose?: () => void;
   children: ReactNode;
   /** Footer contents (继续 / 完成 button or a quiet 跳过); none on choose-to-advance steps. */
   footer?: ReactNode;
@@ -26,6 +27,7 @@ export function OnboardingLayout({
   title,
   subtitle,
   onBack,
+  onClose,
   children,
   footer,
 }: OnboardingLayoutProps) {
@@ -79,6 +81,16 @@ export function OnboardingLayout({
         <span className="flex flex-1 justify-end text-[13px] leading-[18px] text-muted-foreground tabular-nums">
           {step}/{totalSteps}
         </span>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="ml-4 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted"
+            aria-label="退出初始化"
+          >
+            稍后填写
+          </button>
+        )}
       </header>
 
       <div

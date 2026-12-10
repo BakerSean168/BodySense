@@ -29,12 +29,15 @@ export interface BodyCanvasDockProps {
   activeWindow: BusinessWindowId | null;
   confirmedDiagnosisCount: number;
   onToggle: (window: BusinessWindowId) => void;
+  /** The embedding host already owns chat. */
+  hideChat?: boolean;
 }
 
 export function BodyCanvasDock({
   activeWindow,
   confirmedDiagnosisCount,
   onToggle,
+  hideChat = false,
 }: BodyCanvasDockProps) {
   // Count only adopted/confirmed conditions, never speculative AI proposals.
   const diagnosisCount =
@@ -84,41 +87,40 @@ export function BodyCanvasDock({
 
   return (
     <nav className="bc-dock" aria-label="身体工作区导航">
-      {(mobile
-        ? BODY_CANVAS_DOCK_ITEMS.toReversed()
-        : BODY_CANVAS_DOCK_ITEMS
-      ).map(({ id, icon: Icon }) => {
-        const { title, dockLabel, key: shortcut } = getBusinessWindowMeta(id);
-        return (
-          <IconTip key={id} label={title} shortcut={shortcut}>
-            <button
-              type="button"
-              className={`bc-dock-item bc-dock-${id}`}
-              aria-label={
-                id === "diagnosis" && diagnosisCount > 0
-                  ? `${title}，${diagnosisCount} 项已确认病情`
-                  : title
-              }
-              aria-pressed={activeWindow === id}
-              aria-keyshortcuts={shortcut}
-              onClick={() => onToggle(id)}
-            >
-              <span className="bc-dock-icon">
-                <Icon size={24} />
-                {id === "diagnosis" && diagnosisCount > 0 ? (
-                  <span className="bc-dock-count" aria-hidden="true">
-                    {diagnosisCount > 99 ? "99+" : diagnosisCount}
-                  </span>
-                ) : null}
-              </span>
-              {/* Desktop shows the Penpot icon-only Dock: the label stays in the
+      {(mobile ? BODY_CANVAS_DOCK_ITEMS.toReversed() : BODY_CANVAS_DOCK_ITEMS)
+        .filter(({ id }) => !hideChat || id !== "chat")
+        .map(({ id, icon: Icon }) => {
+          const { title, dockLabel, key: shortcut } = getBusinessWindowMeta(id);
+          return (
+            <IconTip key={id} label={title} shortcut={shortcut}>
+              <button
+                type="button"
+                className={`bc-dock-item bc-dock-${id}`}
+                aria-label={
+                  id === "diagnosis" && diagnosisCount > 0
+                    ? `${title}，${diagnosisCount} 项已确认病情`
+                    : title
+                }
+                aria-pressed={activeWindow === id}
+                aria-keyshortcuts={shortcut}
+                onClick={() => onToggle(id)}
+              >
+                <span className="bc-dock-icon">
+                  <Icon size={24} />
+                  {id === "diagnosis" && diagnosisCount > 0 ? (
+                    <span className="bc-dock-count" aria-hidden="true">
+                      {diagnosisCount > 99 ? "99+" : diagnosisCount}
+                    </span>
+                  ) : null}
+                </span>
+                {/* Desktop shows the Penpot icon-only Dock: the label stays in the
                   DOM (visually hidden), with aria-label and the hover tooltip. */}
-              <span className="bc-dock-label">{dockLabel}</span>
-              <kbd aria-hidden="true">{shortcut}</kbd>
-            </button>
-          </IconTip>
-        );
-      })}
+                <span className="bc-dock-label">{dockLabel}</span>
+                <kbd aria-hidden="true">{shortcut}</kbd>
+              </button>
+            </IconTip>
+          );
+        })}
       <IconTip label="收起导航">
         <button
           ref={toggleRef}

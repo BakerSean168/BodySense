@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { EquipmentInventoryPort } from "@/features/profile/services/equipmentService";
 import { useEquipmentInventory } from "../hooks/useEquipmentInventory";
 import { PersonFormDialog } from "../PersonFormDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -33,8 +34,12 @@ export function EquipmentCategory({
   canEdit,
   addOpen = false,
   onAddOpenChange,
+  service,
+  sandboxed = false,
 }: {
   canEdit: boolean;
+  service?: EquipmentInventoryPort;
+  sandboxed?: boolean;
   /** Controlled by the window header "+". */
   addOpen?: boolean;
   onAddOpenChange?: (open: boolean) => void;
@@ -54,7 +59,7 @@ export function EquipmentCategory({
     add,
     changeAvailability,
     remove,
-  } = useEquipmentInventory(canEdit);
+  } = useEquipmentInventory(canEdit, service);
 
   const closeAdd = () => {
     resetForm();
@@ -62,6 +67,7 @@ export function EquipmentCategory({
   };
   const dialog = (
     <PersonFormDialog
+      sandboxed={sandboxed}
       open={addOpen && canEdit}
       onOpenChange={(open) => (open ? onAddOpenChange?.(true) : closeAdd())}
       title="添加器材"

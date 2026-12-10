@@ -16,19 +16,28 @@ import {
 } from "./testHost";
 
 const summary = {
-  source: "bodysense.body",
+  source: "bodysense.body/profile",
   asOf: "2026-12-07T00:00:00Z",
   revision: 9,
   status: "available",
   data: {
-    factCount: 12,
-    measurementCount: 23,
-    episodeCount: 34,
-    restrictionCount: 45,
-    assetsAvailable: false,
+    initialized: true,
+    profile: { nickname: "fixture" },
+    records: [
+      {
+        id: "test",
+        kind: "measurement",
+        label: "身高",
+        text: "170 cm",
+        observedAt: "2026-12-07T00:00:00Z",
+      },
+    ],
+    equipment: [],
+    recordCount: 1,
+    habitCount: 0,
+    equipmentCount: 0,
   },
 };
-
 const notFound = {
   source: "bodysense.body/assessment",
   asOf: "2026-12-07T00:00:00Z",
@@ -37,7 +46,9 @@ const notFound = {
   data: null,
 };
 const onCall = (call: HostCall) =>
-  call.capability === "plugin.bodysense.body.summary" ? summary : notFound;
+  call.capability === "plugin.bodysense.body.ui.profile.get"
+    ? summary
+    : notFound;
 
 const live: FakeHost[] = [];
 
@@ -51,6 +62,9 @@ function openHost(script: HostScript) {
 
 afterEach(() => {
   cleanup();
+  document.documentElement.classList.remove("dark");
+  delete document.documentElement.dataset.bodysenseHostTheme;
+  document.documentElement.style.removeProperty("color-scheme");
   for (const host of live.splice(0)) host.restore();
   vi.useRealTimers();
 });
@@ -78,13 +92,50 @@ describe("embed initialize handshake", () => {
     accept = true;
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
 
-    expect(await screen.findByText("修订 9 · available")).toBeVisible();
+    expect(
+      await screen.findByRole(
+        "navigation",
+        { name: "身体工作区导航" },
+        { timeout: 10000 },
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "个人档案" }));
+    expect(
+      await screen.findByText("170 cm", {}, { timeout: 10000 }),
+    ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
       host.frozenRequests.filter(
         (envelope) => envelope.method === "initialize",
       ),
     ).toHaveLength(2);
+  });
+
+  it("inherits dark mode and updates the existing canvas and open profile without remounting", async () => {
+    const host = openHost({ onCall, themeMode: "dark" });
+    render(<App />);
+    const nav = await screen.findByRole(
+      "navigation",
+      { name: "身体工作区导航" },
+      { timeout: 10000 },
+    );
+    const canvas = nav.closest(".bc-workspace");
+    expect(canvas).toHaveClass("bc-dark");
+    expect(document.documentElement).toHaveClass("dark");
+    fireEvent.click(screen.getByRole("button", { name: "个人档案" }));
+    expect(await screen.findByText("170 cm")).toBeVisible();
+    act(() => host.pushTheme("light", "unrelated-session"));
+    expect(canvas).toHaveClass("bc-dark");
+    act(() => host.pushTheme("light"));
+    expect(canvas).not.toHaveClass("bc-dark");
+    expect(document.documentElement).not.toHaveClass("dark");
+    expect(screen.getByText("170 cm")).toBeVisible();
+    expect(nav.closest(".bc-workspace")).toBe(canvas);
+    act(() => host.pushTheme("dark"));
+    expect(canvas).toHaveClass("bc-dark");
+    expect(
+      host.frozenRequests.filter((x) => x.method === "initialize"),
+    ).toHaveLength(1);
   });
 
   it("shows the failure state when the handshake never answers", async () => {

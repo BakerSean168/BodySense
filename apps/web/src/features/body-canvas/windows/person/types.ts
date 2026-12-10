@@ -7,6 +7,7 @@ import type { ProfileCategoryId } from "../../model/profileCategories";
  */
 export interface PersonProfileIdentity {
   nickname: string;
+  avatar?: string | null;
   /** The signed-in account's email; only its local part is displayed. */
   accountEmail?: string;
 }
